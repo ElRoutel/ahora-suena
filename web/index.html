@@ -66,8 +66,9 @@
             mask-image: linear-gradient(180deg, transparent 0, #000 22%, #000 80%, transparent 100%); }
   .lyrlist { position: absolute; left: 0; right: 0; top: 0; will-change: transform; transition: transform .8s var(--ease); }
   .ln { font-size: calc(var(--u) * 4.4); font-weight: 700; line-height: 1.3; letter-spacing: -.012em; padding: calc(var(--u) * 3) 0;
-    max-width: calc(var(--u) * 62); opacity: .3; filter: blur(calc(var(--bl, 0) * var(--u) * .2));
-    transition: opacity .5s ease, filter .6s ease; }
+    max-width: calc(var(--u) * 62); opacity: .3; transition: opacity .5s ease; }
+  /* el desenfoque de las líneas lejanas es lo más caro de dibujar para el CPU de la sala: solo con ?fx=1 */
+  body.fx .ln { filter: blur(calc(var(--bl, 0) * var(--u) * .2)); transition: opacity .5s ease, filter .6s ease; }
   .ln.on { opacity: 1; }
   /* letra sin tiempos: completa, nítida, desplazándose despacio según el avance de la canción */
   body.plain .ln { opacity: .85; filter: none; font-size: calc(var(--u) * 3.6); padding: calc(var(--u) * 1.4) 0; }
@@ -173,7 +174,8 @@
       float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
       gl_FragColor = vec4(col + (n - 0.5) / 255.0, 1.0);
     }`;
-  const SCALE = 0.25, ORB_FPS = 30;
+  // fondo difuso: basta con 1/5 de la resolución; cuadros por segundo según lo que pasa (el CPU de la sala es viejo)
+  const SCALE = 0.2, ORB_FPS = () => !st?.active ? 6 : st.paused ? 10 : 20;
   const DEFAULT_PAL = { base: [0.05, 0.05, 0.09], orbs: [[.23,.29,.54],[.42,.23,.48],[.16,.42,.48],[.48,.29,.23],[.29,.23,.42]] };
   const orbs = (() => {
     const cv = $("#orbs"), gl = cv.getContext("webgl", { antialias: false, alpha: false, powerPreference: "low-power" });
@@ -225,8 +227,8 @@
   const lerp = (a, b, k) => a.map((x, i) => x + (b[i] - x) * k);
   let orbT = 0, orbLast = 0;
   function drawOrbs(now) {
-    if (!orbs || now - orbLast < 1000 / ORB_FPS - 2) return;
-    const dt = Math.min(0.1, (now - orbLast) / 1000); orbLast = now; orbT += dt;
+    if (!orbs || now - orbLast < 1000 / ORB_FPS() - 2) return;
+    const dt = Math.min(0.25, (now - orbLast) / 1000); orbLast = now; orbT += dt;
     const k = 1 - Math.exp(-dt / 0.6), tp = st?.active ? target : DEFAULT_PAL;
     shown = { base: lerp(shown.base, tp.base, k), orbs: shown.orbs.map((o, i) => lerp(o, tp.orbs[i], k)) };
     orbs.draw(orbT, shown);
@@ -414,6 +416,7 @@
   const clock = () => { $(".clock").textContent = new Date().toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" }); };
   clock(); setInterval(clock, 10000);
   poll(); setInterval(poll, 700);
+  if (/[?&]fx=1/.test(location.search)) document.body.classList.add("fx");
   requestAnimationFrame(frame);
 })();
 </script>

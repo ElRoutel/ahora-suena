@@ -31,6 +31,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import threading
 import time
@@ -655,11 +656,59 @@ def lyrics_watch():
             pass
 
 
+# ---------------- apagado automático de la sala ----------------
+APAGAR_MIN = float(os.environ.get("AHORA_SALA_APAGAR_MIN", "10"))   # 0 = nunca
+
+
+def sala_arriba():
+    host = os.environ.get("AHORA_SALA_IP", "")
+    if not host:
+        return False
+    try:
+        with socket.create_connection((host, int(os.environ.get("AHORA_SALA_PORT", "22"))), timeout=1.5):
+            return True
+    except OSError:
+        return False
+
+
+def apagar_sala():
+    """Apaga la PC de la sala desde su sesión gráfica (por SSH, systemctl poweroff pide contraseña; la sesión
+    de MATE puede apagar sin preguntar). Al elegir la bocina, ahora_despertar la vuelve a encender por red."""
+    cmd = ("export DISPLAY=:0 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus; "
+           "dbus-send --session --print-reply --dest=org.gnome.SessionManager /org/gnome/SessionManager "
+           "org.gnome.SessionManager.RequestShutdown >/dev/null")
+    r = subprocess.run(["ssh", "-F", os.environ.get("AHORA_SSH_CONFIG", ""), "-o", "BatchMode=yes",
+                        "-o", "ConnectTimeout=5", os.environ.get("AHORA_SALA_HOST", ""), cmd],
+                       capture_output=True, text=True, timeout=20)
+    return r.returncode == 0, r.stderr.strip()[:160]
+
+
+def sala_auto_apagado():
+    """Si la sala lleva AHORA_SALA_APAGAR_MIN minutos encendida sin música, se apaga (silencio y consumo). Se
+    cuenta desde lo último que pasó: música sonando o la sala recién encendida."""
+    if APAGAR_MIN <= 0 or not (os.environ.get("AHORA_SALA_HOST") and os.environ.get("AHORA_SSH_CONFIG")):
+        return
+    ultimo, arriba_antes = time.time(), False
+    while True:
+        time.sleep(30)
+        arriba = sala_arriba()
+        with S.lock:
+            sonando = S.active and not S.paused
+        if sonando or (arriba and not arriba_antes):
+            ultimo = time.time()
+        arriba_antes = arriba
+        if arriba and time.time() - ultimo >= APAGAR_MIN * 60:
+            ok, err = apagar_sala()
+            log(f"sala: {APAGAR_MIN:g} min sin música → apagada" if ok else f"sala: no se pudo apagar ({err})")
+            ultimo, arriba_antes = time.time(), False
+
+
 def main():
     log("MacLock:", "ok" if AM and AL else "sin módulos (solo LRCLIB y portada del iPhone)")
     threading.Thread(target=enrich_worker, daemon=True).start()
     threading.Thread(target=poll_mpris, daemon=True).start()
     threading.Thread(target=lyrics_watch, daemon=True).start()
+    threading.Thread(target=sala_auto_apagado, daemon=True).start()
     if AV_URL:
         threading.Thread(target=AVV.poll, daemon=True).start()
     srv = ThreadingHTTPServer((HOST, PORT), H)

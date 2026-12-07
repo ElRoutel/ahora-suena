@@ -191,6 +191,40 @@ de portada en cada monitor.
   sudo en la sala): copia de la unidad en `/etc/systemd/system/ufw.service` sin esa línea (ufw carga en paralelo;
   deshacer: borrar la copia) y `ModemManager` deshabilitado (no hay módem, 11.7 s de CPU). Un drop-in con `Before=`
   vacío NO sirve: systemd no reinicia esa lista. Además el túnel se reconecta al despertar y el kiosco revisa cada 1 s.
+- **El login automático se caía** — 2026-12-07: al acelerar el arranque, LightDM (7 s) arrancaba sobre `simpledrm` antes
+  de que cargara `amdgpu` (22 s); al tomar la pantalla, la sesión gráfica se caía, LightDM mostraba el panel de login
+  (el automático es una vez por arranque) y el bucle del kiosco de la sesión vieja quedaba huérfano: dos bucles
+  apilaban ventanas de Brave. Arreglo: `amdgpu` en `/etc/initramfs-tools/modules` + `update-initramfs -u` (ahora carga
+  a los 13 s, antes que LightDM); el kiosco usa `flock` (una sola copia, espera a que la huérfana salga), sale si
+  `xset q` falla, cierra Brave viejos antes de lanzar y Brave no hereda el candado (`9>&-`).
+- **Cadena tras los arreglos**: AV 1 s, TV 9 s, sala 29 s, kiosco a los 38 s (antes 48 s). Arranque de la sala 31 s
+  (kernel 15.6 s por la GPU Kaveri, espacio de usuario 9.4 s; antes 25 s).
+- **Driver de video `radeon` en vez de `amdgpu`** — 2026-12-07: la Kaveri estaba forzada a `amdgpu`
+  (`radeon.cik_support=0 amdgpu.cik_support=1` en GRUB y `/etc/modprobe.d/amdgpu.conf`), que tardaba ~11 s en
+  inicializar. Con `radeon` (parámetros invertidos y `radeon` en el initramfs): driver listo a los 3.5 s, kernel 5 s
+  (antes 15.6 s), sesión automática a los ~12.6 s del espacio de usuario. Respaldos en la sala: `/etc/default/grub.bak`
+  y `/etc/modprobe.d/amdgpu.conf.bak-ahora`. Con `radeon` la salida se llama `HDMI-0` (con `amdgpu`, `HDMI-A-0`): el
+  kiosco tenía el nombre fijo y dejó la TV en 4K30 (animaciones a saltos); ahora detecta la salida conectada.
+- **Suspensión + Wake-on-LAN: no funciona** — la sala solo tiene `s2idle` (sin S3); con `Wake-on: g` y la tarjeta
+  habilitada para despertar, el paquete mágico no la despierta desde la suspensión (2 min sin respuesta). Desde
+  apagada (S5) sí. Para silencio y consumo: apagarla.
+- **Ventilador**: la BIOS mostraba 3901 RPM a 52 °C; Brave usa ~40 % del CPU a 1080p60 con orbes + desenfoque.
+- **Página y Brave aligerados para el CPU viejo** — 2026-12-07: orbes a 20/10/6 cuadros por segundo (sonando /
+  pausa / espera) y a 1/5 de resolución; letra sin desenfoque (se reactiva con `?fx=1`); Brave con VA-API
+  (`AcceleratedVideoDecodeLinuxGL,VaapiVideoDecoder`), `--enable-zero-copy`, sin extensiones, sync ni tareas de
+  fondo, `--renderer-process-limit=2`. CPU de la sala: en espera 24 % → 11 %; con música ~40 % → 17 % (Brave página
+  107 % → 29 % de un núcleo). A 1080p60 sin desenfoque la letra se ve fluida (confirmado por el usuario).
+- **Apagado automático de la sala**: ahora_suena apaga la sala (sesión de MATE por SSH) tras `AHORA_SALA_APAGAR_MIN`
+  (10) minutos encendida sin música; se cuenta desde la última música o desde que la sala se encendió.
+- **Initramfs de 92 MB**: `MODULES=dep` solo baja los módulos (1.3 MB); 69 MB son firmware de drivers integrados en
+  el kernel de Ubuntu que `mkinitramfs` agrega siempre (`add_builtin_firmware`). No vale la pena tocar los scripts del
+  sistema por ~1 s. Se quitó `splash` y se puso `GRUB_RECORDFAIL_TIMEOUT=0`.
+- **Medición tras optimizar** (03:32): AV 1 s, TV 4 s, sala responde a los 29 s, página en ~27 s (cronómetro del
+  usuario). Arranque 32 s: el kernel volvió a 16.5 s porque con `MODULES=dep` el initramfs incluye `amdgpu` (coincide
+  con la GPU aunque `cik_support=0`) y cargar ese módulo de 21 MB tarda ~12 s en este CPU antes de descartarlo.
+  Solución: `blacklist amdgpu` en `/etc/modprobe.d/` + `update-initramfs -u`.
+- **Apagar la TV** por red requiere vincular la PC con la TV LG (aviso en pantalla, una vez); el AV en Standby no la
+  apaga por HDMI-CEC.
 - **Apagar la sala por SSH** pide autenticación de polkit; desde la sesión gráfica sí se puede:
   `dbus-send --session --dest=org.gnome.SessionManager /org/gnome/SessionManager org.gnome.SessionManager.RequestShutdown`.
 - **Ventanas acumuladas del kiosco** — 2026-12-07: matar Brave a la fuerza para recargar la TV hacía que al reabrir
