@@ -223,6 +223,11 @@ de portada en cada monitor.
   usuario). Arranque 32 s: el kernel volvió a 16.5 s porque con `MODULES=dep` el initramfs incluye `amdgpu` (coincide
   con la GPU aunque `cik_support=0`) y cargar ese módulo de 21 MB tarda ~12 s en este CPU antes de descartarlo.
   Solución: `blacklist amdgpu` en `/etc/modprobe.d/` + `update-initramfs -u`.
+- **`blacklist amdgpu`: arranque de 32 s → 20.7 s** — 2026-12-07: con `/etc/modprobe.d/ahora-no-amdgpu.conf`
+  (`blacklist amdgpu`) + `update-initramfs -u`, `amdgpu` ya no se carga (0 en lsmod). systemd-analyze: firmware
+  3.6 s + loader 2.4 s + kernel 4.5 s (antes 16.5 s) + userspace 10.2 s = 20.7 s. Sesión automática a los 9.4 s del
+  kernel, Brave arrancando a los 14.8 s. Una sola ventana del kiosco. El usuario lo nota "sumamente rápido".
+  Deshacer: `sudo rm /etc/modprobe.d/ahora-no-amdgpu.conf && sudo update-initramfs -u`.
 - **Apagar la TV** por red requiere vincular la PC con la TV LG (aviso en pantalla, una vez); el AV en Standby no la
   apaga por HDMI-CEC.
 - **Apagar la sala por SSH** pide autenticación de polkit; desde la sesión gráfica sí se puede:
