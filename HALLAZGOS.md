@@ -294,6 +294,9 @@ de portada en cada monitor.
   tenía 1024 fijo y además filtraba el mDNS por ese puerto. Ahora toma el puerto del anuncio mDNS del Yamaha
   (descartando el del propio puente, 5200) y `AHORA_AV_RTSP_PORT` queda solo como respaldo. IP fija configurada
   en el propio Yamaha (DHCP off) para que no vuelva a 169.254.
+- **Orbes al ritmo confirmados en la TV** — 2026-12-07: el usuario confirma que el pulso coincide con la música.
+  CPU de la sala con música y pulso prendido: 15 % total (30 s), 37 °C; antes de optimizar eran ~40 %, así que el
+  pulso no se nota en el consumo.
 - **Apagar la TV** por red requiere vincular la PC con la TV LG (aviso en pantalla, una vez); el AV en Standby no la
   apaga por HDMI-CEC.
 - **Apagar la sala por SSH** pide autenticación de polkit; desde la sesión gráfica sí se puede:
