@@ -139,7 +139,7 @@
   <text x="766" y="654" class="ctitle">MacLock (Apple Music)</text>
   <text x="766" y="674" class="ctxt">applemusic-motion.py: token, búsqueda,</text>
   <text x="766" y="691" class="ctxt">portadas · applemusic-lyrics.py: TTML</text>
-  <text x="766" y="708" class="ctxt">Brave + extensión v1.3 (Apple Music web):</text>
+  <text x="766" y="708" class="ctxt">Brave + extensión v1.4 (Apple Music web):</text>
   <text x="766" y="725" class="cmono">want/&lt;songId&gt; → lyrics/&lt;songId&gt;.ttml</text>
   <g class="card">
     <rect x="1170" y="200" width="270" height="120" rx="12" fill="#FFFFFF" stroke="#D9DEE7" filter="url(#sombra)"/>

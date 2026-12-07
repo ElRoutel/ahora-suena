@@ -6,10 +6,14 @@ reales. (La tubería de metadata se quedaba con la canción anterior y en AirPla
 
 Se completa con el catálogo de Apple Music usando lo de MacLock (~/.config/quickshell/MacLock):
   applemusic-motion.py  token público del reproductor web, búsqueda, portada en alta y portada animada
-  applemusic-host.py    (extensión de Brave, v1.3) letra palabra por palabra de Apple: se pide dejando
+  applemusic-host.py    (extensión de Brave, v1.4) letra palabra por palabra de Apple: se pide dejando
                         want/<songId> y llega como lyrics/<songId>.ttml
   applemusic-lyrics.py  TTML → líneas con tiempos por palabra
 Si Apple no tiene letra sincronizada: LRCLIB.
+
+Con cuidado con Apple (ver HALLAZGOS.md): un solo hilo para el catálogo y solo la pista más reciente (antirrebote
+~3 s); el ritmo (~1 petición/s, ráfaga 3) y la pausa compartida tras errores (cooldown) los pone http() de
+applemusic-motion.py, común a MacLock; la letra de Apple se pide una vez por canción tras ~10 s sonando.
 
   GET /               pantalla (web/index.html)
   GET /status         estado (JSON)
@@ -18,7 +22,7 @@ Si Apple no tiene letra sincronizada: LRCLIB.
   GET /lyrics?id=K    {"apple": [...], "timing": "Word"|"Line"} o {"synced", "plain"} (LRCLIB)
 
 Variables: AHORA_HOST/AHORA_PORT (127.0.0.1:8780), AHORA_OFFSET (s que se suman a la posición:
-negativo = el audio llega tarde a la sala, p. ej. por el SSH), AHORA_STOREFRONT (us), AHORA_AIRPLAY_NAME
+negativo = el audio llega tarde a la sala, p. ej. por el SSH), AHORA_STOREFRONT (la de la cuenta, o us), AHORA_AIRPLAY_NAME
 (se muestra en la pantalla de espera). Los valores propios van en ahora.env (ver ahora.env.example).
 """
 import hashlib
@@ -46,14 +50,18 @@ OFFSET_AV = float(os.environ.get("AHORA_OFFSET_AV", "-2.0"))    # búfer de AirP
 # puente AirPlay hacia el Yamaha (ahora_av_bridge.py): da la posición real a partir de la sincronía RTP
 BRIDGE_URL = os.environ.get("AHORA_BRIDGE_URL", "http://127.0.0.1:8791/status")
 OFFSET_AVB = float(os.environ.get("AHORA_OFFSET_AVB", "0"))
-STOREFRONT = os.environ.get("AHORA_STOREFRONT", "us")
 AIRPLAY_NAME = os.environ.get("AHORA_AIRPLAY_NAME", "")
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 CACHE = os.path.expanduser("~/.cache/ahora-suena")
 MACLOCK = os.path.expanduser("~/.config/quickshell/MacLock")
 AM_STATE = os.path.expanduser("~/.cache/maclock/applemusic")
 os.makedirs(CACHE, exist_ok=True)
-UA = {"User-Agent": "ahora-suena (uso personal)"}
+UA = {"User-Agent": "ahora-suena/1.4 (Python-urllib; uso personal)"}    # el mismo para LRCLIB y Apple
+NOTFOUND_TTL = 7 * 86400        # canción que no está en Apple: se vuelve a buscar a la semana
+TRANSIENT_WAIT = 3600           # error pasajero de Apple: no se guarda; esa pista no se reintenta antes de 1 h
+DEBOUNCE = 3                    # antirrebote: solo cuenta la pista que lleva ~3 s (saltar canciones no pide nada)
+LYR_AFTER = 10                  # pedir la letra de Apple cuando la pista lleva ~10 s sonando
+LYR_RETRY = (15, 60, 300)       # reintentos si no llega (máx. 3)
 MPRIS = ["org.mpris.MediaPlayer2.ShairportSync", "/org/mpris/MediaPlayer2"]
 
 
@@ -74,6 +82,9 @@ def load_module(name, file):
 
 AM = load_module("am_motion", "applemusic-motion.py")
 AL = load_module("am_lyrics", "applemusic-lyrics.py")
+if AM:
+    AM.UA = UA["User-Agent"]
+STOREFRONT = os.environ.get("AHORA_STOREFRONT") or (AM.storefront() if AM and hasattr(AM, "storefront") else "us")
 
 
 def track_key(m):
@@ -249,7 +260,7 @@ def poll_mpris():
                         log(f"pista ({src}):", meta["artist"], "—", meta["title"])
                         S.key, S.meta = k, meta
                         S.duration = 0.0
-                        threading.Thread(target=enrich, args=(k, dict(meta), length), daemon=True).start()
+                        want_enrich(k, dict(meta), length)
                     if src != S.source: log("fuente:", src); S.source = src
                     if 0 < length < 3600: S.duration = length
                     S.active = status in ("Playing", "Paused")
@@ -285,40 +296,49 @@ def norm(s):
     return AM.norm(s) if AM else (s or "").lower()
 
 
+def cooldown_left():
+    try:
+        return AM.cooldown_left() if AM and hasattr(AM, "cooldown_left") else 0.0
+    except Exception:
+        return 0.0
+
+
 def apple_song(meta, length):
-    """La canción en el catálogo de Apple: {"song_id", "album_id", "duration"} o None."""
+    """La canción en el catálogo de Apple: {"song_id", "album_id", "duration", "explicit"}; None = no está.
+    Un error pasajero (red, pausa, 403/429/5xx) sale como excepción: no se guarda como «no encontrada».
+    Caché por título y primer artista normalizados (applemusic-motion.py: find_song, compartida con MacLock)."""
     if not AM:
         return None
-    token = AM.get_token()
-    if not token:
+    return AM.find_song(meta["artist"], meta["title"], meta.get("album", ""), length, STOREFRONT)
+
+
+def read_am(path):
+    """La canción guardada (.am.json): dict; {} = no encontrada hace menos de 7 días; None = hay que buscar."""
+    try:
+        ex = json.load(open(path))
+    except (OSError, ValueError):
         return None
-    title, artist, album = meta["title"], meta["artist"], meta.get("album", "")
-    first = re.split(r",|&| x | feat\.? ", artist, flags=re.I)[0].strip()
-    best, best_score = None, -1e9
-    for term in (f"{artist} {title}", f"{first} {title}", title):
-        try:
-            d = AM.api("search?types=songs&limit=25&term=" + urllib.parse.quote(term), token, STOREFRONT)
-        except Exception as ex:
-            log("búsqueda Apple:", ex); return None
-        for s in d.get("results", {}).get("songs", {}).get("data", []):
-            a = s.get("attributes", {})
-            if not AM.same_track(first, title, a.get("artistName", ""), a.get("name", "")):
-                continue
-            score = (3 if norm(a.get("name")) == norm(title) else 0) + (5 if album and norm(a.get("albumName")) == norm(album) else 0)
-            if length:
-                score -= abs(a.get("durationInMillis", 0) / 1000 - length) / 5
-            if score > best_score:
-                m = re.search(r"/album/[^/]+/(\d+)", a.get("url", ""))
-                best, best_score = {"song_id": s.get("id"), "album_id": m.group(1) if m else None,
-                                    "duration": a.get("durationInMillis", 0) / 1000,
-                                    "explicit": a.get("contentRating") == "explicit"}, score
-        if best and best_score >= 3:
-            break
-    return best
+    if ex.get("song_id"):
+        return ex
+    try:
+        at = ex.get("nf_at") or os.path.getmtime(path)
+    except OSError:
+        return None
+    return {} if time.time() - at < NOTFOUND_TTL else None
+
+
+def save_am(path, ex):
+    data = {k: ex.get(k) for k in ("song_id", "album_id", "duration", "explicit")}
+    if not ex.get("song_id"):
+        data["nf_at"] = int(time.time())               # caché negativa con fecha (7 días)
+    try:
+        json.dump(data, open(path, "w"))
+    except OSError:
+        pass
 
 
 def apple_art(ex):
-    """Portada en alta y animada del álbum (mismos archivos en caché que MacLock)."""
+    """Portada en alta y animada del álbum (mismos archivos en caché que MacLock; candado por álbum allá)."""
     if not (AM and ex.get("album_id")):
         return
     try:
@@ -335,27 +355,26 @@ def apple_art(ex):
         log("portada animada:", e)
 
 
-def apple_lyrics(song_id, wait=20):
-    """Pide la letra de Apple a la extensión de Brave (MacLock) y espera el TTML."""
+def none_fresh(path):
+    """«Sin letra» de Apple vale una semana (puede agregarla después)."""
+    try:
+        return time.time() - os.path.getmtime(path) < NOTFOUND_TTL
+    except OSError:
+        return False
+
+
+def apple_ttml(song_id):
+    """La letra de Apple ya guardada (no pide nada); None si no está."""
     if not (AL and song_id):
         return None
-    d = os.path.join(AM_STATE, "lyrics")
-    ttml, none = os.path.join(d, f"{song_id}.ttml"), os.path.join(d, f"{song_id}.none")
-    if not os.path.exists(ttml) and not os.path.exists(none):
-        want = os.path.join(AM_STATE, "want")
-        os.makedirs(want, exist_ok=True)
-        end = time.time() + wait
-        while time.time() < end and not os.path.exists(ttml) and not os.path.exists(none):
-            open(os.path.join(want, song_id), "w").close()   # el host lo toma y lo borra; se repite por si Brave tarda
-            for _ in range(16):
-                if os.path.exists(ttml) or os.path.exists(none): break
-                time.sleep(0.25)
+    ttml = os.path.join(AM_STATE, "lyrics", f"{song_id}.ttml")
     if not os.path.exists(ttml):
         return None
     try:
-        return AL.parse(ttml)
+        lyr = AL.parse(ttml)
     except Exception as ex:
         log("TTML:", ex); return None
+    return lyr if lyr and lyr.get("apple") else None
 
 
 def get_json(url, timeout=8):
@@ -383,11 +402,36 @@ def lrclib(meta, duration):
     return {"synced": None, "plain": None, "provider": None}
 
 
+def set_lyrics(key, lyr, v):
+    """Pone la letra si no hay una mejor (la de Apple, v2, no la pisa LRCLIB)."""
+    with S.lock:
+        e = S.extra.setdefault(key, {})
+        if e.get("lyrics_v", 0) <= v:
+            e["lyrics"] = lyr; e["lyrics_v"] = v
+
+
+def first_lyrics(key, meta, sid, duration):
+    """Letra inicial: la de Apple si ya está guardada; si no, LRCLIB (no es Apple). La de Apple la pide
+    lyrics_watch cuando la pista lleva un rato sonando."""
+    am = apple_ttml(sid)
+    if am:
+        set_lyrics(key, am, 2)
+    else:
+        set_lyrics(key, lrclib(meta, duration), 1)
+    with S.lock: lyr = S.extra.get(key, {}).get("lyrics") or {}
+    kind = (f"Apple ({lyr['timing']})" if lyr.get("apple") else
+            "LRCLIB sincronizada" if lyr.get("synced") else "texto" if lyr.get("plain") else "no")
+    log("letra:", meta["title"], "|", kind)
+
+
+_transient = {}                 # pista → hora desde la que se puede volver a buscar en Apple (error pasajero)
+
+
 def enrich(key, meta, length):
     p = os.path.join(CACHE, key + ".am.json")
-    try:
-        ex = json.load(open(p))
-    except (OSError, ValueError):
+    ex = read_am(p)
+    fallo = None
+    if ex is None and AM and time.time() >= _transient.get(key, 0):
         if not length and S.source == "avb":
             # por el puente la duración llega ~2 s después del título: con ella se elige la versión correcta
             end = time.time() + 5
@@ -396,38 +440,65 @@ def enrich(key, meta, length):
                 with S.lock:
                     if S.key != key: return
                     length = S.duration
-        ex = apple_song(meta, length) or {}
-    if ex.get("song_id") and "explicit" not in ex and AM:          # cachés de antes de la etiqueta «E»
+        try:
+            ex = apple_song(meta, length) or {}
+            save_am(p, ex)                                   # en cuanto se sabe (también «no encontrada»)
+        except Exception as e:
+            log("búsqueda Apple (pasajero, no se guarda; reintento en ≥ 1 h):", e)
+            _transient[key] = time.time() + TRANSIENT_WAIT
+            ex, fallo = {}, "error pasajero"
+    ex = dict(ex or {})
+    if ex.get("song_id") and "explicit" not in ex and AM and cooldown_left() <= 0:   # cachés de antes de la «E»
         try:
             d = AM.api("songs/" + ex["song_id"], AM.get_token(), STOREFRONT)
             ex["explicit"] = d["data"][0]["attributes"].get("contentRating") == "explicit"
+            save_am(p, ex)
         except Exception as e:
             log("explícita:", e)
-    with S.lock: S.extra[key] = dict(ex, **{k: v for k, v in S.extra.get(key, {}).items() if k == "lyrics"})
+    with S.lock:
+        S.extra[key] = dict(ex, **{k: v for k, v in S.extra.get(key, {}).items() if k in ("lyrics", "lyrics_v")})
+        current = S.key == key
+    sid = ex.get("song_id")
+    threading.Thread(target=first_lyrics, args=(key, meta, sid, ex.get("duration") or length), daemon=True).start()
+    if not current:
+        return                                                # ya cambió: la portada de esta no hace falta
     apple_art(ex)                                             # portada primero: es lo que más se nota
     with S.lock: S.extra[key].update(cover=ex.get("cover"), video=ex.get("video"))
-    # LRCLIB primero (rápido); si luego llega la de Apple (palabra por palabra), la reemplaza: la página
-    # ve cambiar lyrics_v y la vuelve a pedir
-    sid = ex.get("song_id")
-    ttml = sid and os.path.exists(os.path.join(AM_STATE, "lyrics", f"{sid}.ttml"))
-    lyr = None if ttml else lrclib(meta, ex.get("duration") or length)
-    if lyr:
-        with S.lock: S.extra[key]["lyrics"] = lyr; S.extra[key]["lyrics_v"] = 1
-    am = apple_lyrics(sid)
-    if am and am.get("apple"):
-        lyr = am
-        with S.lock: S.extra[key]["lyrics"] = lyr; S.extra[key]["lyrics_v"] = 2
-    elif not lyr:
-        lyr = lrclib(meta, ex.get("duration") or length)
-        with S.lock: S.extra[key]["lyrics"] = lyr; S.extra[key]["lyrics_v"] = 1
-    try:
-        json.dump({k: ex.get(k) for k in ("song_id", "album_id", "duration", "explicit")}, open(p, "w"))
-    except OSError:
-        pass
-    kind = (f"Apple ({lyr['timing']})" if lyr.get("apple") else
-            "LRCLIB sincronizada" if lyr.get("synced") else "texto" if lyr.get("plain") else "no")
-    log("listo:", meta["title"], "| canción Apple:", ex.get("song_id") or "no encontrada", "| letra:", kind,
-        "| animada:", "sí" if ex.get("video") else "no")
+    log("listo:", meta["title"], "| canción Apple:", sid or fallo or "no encontrada", "| animada:", "sí" if ex.get("video") else "no")
+
+
+# Un solo trabajador para el catálogo: solo cuenta la pista más reciente; las que se saltan antes de ~3 s
+# no piden nada. Si ya está en caché (.am.json) va sin esperar.
+_job = {"next": None}
+_job_cv = threading.Condition()
+
+
+def want_enrich(key, meta, length):
+    with _job_cv:
+        _job["next"] = (key, meta, length, time.time())
+        _job_cv.notify()
+
+
+def enrich_worker():
+    while True:
+        with _job_cv:
+            while not _job["next"]:
+                _job_cv.wait()
+            key, meta, length, at = _job["next"]
+            cached = read_am(os.path.join(CACHE, key + ".am.json")) is not None
+            wait = 0 if cached else at + DEBOUNCE - time.time()
+            if wait > 0:
+                _job_cv.wait(wait)                   # puede llegar otra pista mientras tanto
+                continue
+            _job["next"] = None
+        with S.lock:
+            if S.key != key: continue
+            length = length or S.duration
+        try:
+            enrich(key, meta, length)
+        except Exception as e:
+            log("enrich:", e)
+            threading.Thread(target=first_lyrics, args=(key, meta, None, length), daemon=True).start()
 
 
 # ---------------- HTTP ----------------
@@ -498,36 +569,63 @@ class H(BaseHTTPRequestHandler):
 
 
 def lyrics_watch():
-    """Si la letra de Apple no llegó a tiempo (Brave cerrado, página sin recargar…), seguir pidiéndola para la
-    canción actual cada 15 s y cambiarla en cuanto llegue."""
-    asked = {}
+    """Letra de Apple de la canción actual: se pide (want/<songId>) UNA vez, cuando lleva ~10 s sonando, y si no
+    llega (Brave cerrado, página sin recargar…) se reintenta como máximo 3 veces (15 s → 60 s → 300 s), solo
+    mientras suena y sin pausa compartida. En cuanto llega, reemplaza la de LRCLIB."""
+    asked = {}                       # songId → {"n": reintentos, "at": último pedido, "next": siguiente}
+    skip = set()                     # TTML guardado pero sin tiempos: no hay nada mejor que pedir
+    played, last_k = 0, None
     while True:
         time.sleep(1)
         with S.lock:
             k = S.key; ex = S.extra.get(k, {})
             sid, v = ex.get("song_id"), ex.get("lyrics_v", 0)
-        if not (k and sid) or v >= 2 or "lyrics" not in ex:
+            playing = S.active and not S.paused
+        if k != last_k:
+            played, last_k = 0, k
+        if playing:
+            played += 1
+        if not (k and sid) or v >= 2 or sid in skip:
             continue
         d = os.path.join(AM_STATE, "lyrics")
-        ttml, none = os.path.join(d, f"{sid}.ttml"), os.path.join(d, f"{sid}.none")
-        if os.path.exists(ttml):
-            try:
-                lyr = AL.parse(ttml) if AL else None
-            except Exception:
-                lyr = None
-            if lyr and lyr.get("apple"):
-                with S.lock:
-                    if S.key == k: S.extra[k]["lyrics"] = lyr; S.extra[k]["lyrics_v"] = 2
-                log("letra de Apple (tarde):", sid, lyr["timing"])
-            asked[sid] = float("inf")
-        elif not os.path.exists(none) and time.time() - asked.get(sid, 0) > 15:
-            asked[sid] = time.time()
-            want = os.path.join(AM_STATE, "want"); os.makedirs(want, exist_ok=True)
-            open(os.path.join(want, sid), "w").close()
+        if os.path.exists(os.path.join(d, f"{sid}.ttml")):
+            lyr = apple_ttml(sid)
+            if lyr:
+                set_lyrics(k, lyr, 2)
+                log("letra de Apple:", sid, lyr["timing"])
+            else:
+                skip.add(sid)
+            continue
+        if none_fresh(os.path.join(d, f"{sid}.none")):
+            continue
+        if not playing or played < LYR_AFTER or cooldown_left() > 0:
+            continue
+        now = time.time()
+        a = asked.get(sid)
+        if a and now - a["at"] > 3600:
+            a = None                                  # la misma canción otra vez, 1 h después: de nuevo
+        want = os.path.join(AM_STATE, "want", sid)
+        if a is None:
+            asked[sid] = {"n": 0, "at": now, "next": now + LYR_RETRY[0]}
+        elif a["n"] < len(LYR_RETRY) and now >= a["next"]:
+            if os.path.exists(want):                  # nadie lo recogió (Brave cerrado): no cuenta como intento
+                a["next"] = now + LYR_RETRY[0]
+                continue
+            a["n"] += 1; a["at"] = now
+            a["next"] = now + (LYR_RETRY[a["n"]] if a["n"] < len(LYR_RETRY) else float("inf"))
+            log("letra de Apple: reintento", a["n"], "de", len(LYR_RETRY), sid)
+        else:
+            continue
+        try:
+            os.makedirs(os.path.dirname(want), exist_ok=True)
+            open(want, "w").close()                   # el host lo toma, lo filtra y lo borra
+        except OSError:
+            pass
 
 
 def main():
     log("MacLock:", "ok" if AM and AL else "sin módulos (solo LRCLIB y portada del iPhone)")
+    threading.Thread(target=enrich_worker, daemon=True).start()
     threading.Thread(target=poll_mpris, daemon=True).start()
     threading.Thread(target=lyrics_watch, daemon=True).start()
     srv = ThreadingHTTPServer((HOST, PORT), H)

@@ -55,6 +55,54 @@ RECORD del Yamaha: 4096. Fuente `avb` en ahora_suena.py (prioridad sobre el relo
 
 ---
 
+## Uso de los servidores de Apple (auditoría 2026-12-07)
+
+Bien: portada y video en caché por `album_id`, álbum con TTL 7 días, TTML por `songId`; el código Python nunca manda
+media-user-token ni cookies; token de la extensión (no se raspa); en reposo no hay peticiones; reinicio = 0 peticiones.
+Riesgos, de mayor a menor:
+1. **Letras con la cuenta** (extensión, `page.js`): sin cola ni deduplicación (`lyricsDone.delete`), `want/` reescrito
+   cada ~4 s hasta 20 s (hasta ~10 peticiones por canción si Brave tarda), cualquier error (401/403/429) se trata
+   como 404 → `.none` permanente; no respeta `Retry-After`; pide letras aunque esa cuenta no reproduzca la canción.
+2. **Ráfagas**: un hilo `enrich` por cambio de pista, sin límite global; saltar 5 canciones = 5 hilos con búsquedas,
+   álbum, portada y video a la vez; `.am.json` se escribe al final (~25 s).
+3. **Errores**: sin backoff para 403/429/5xx; un 401 hace raspado del JS de music.apple.com sin candado;
+   `fetch_video` reintenta 3× sin caché negativa.
+4. **Caché**: clave por hash de título/artista (el mismo tema con otro texto se vuelve a buscar); un error transitorio
+   queda guardado como «no encontrada» para siempre.
+5. User-Agent de Chrome 131 falso desde Python (huella inconsistente; afecta a la IP, no a la cuenta).
+6–8. `lyrics_watch` sigue aunque no suene nada; la extensión pide letra de cada pista del reproductor web; hasta 3
+   búsquedas `limit=25` por canción.
+
+### Correcciones (2026-12-07)
+
+Pausa compartida = `~/.cache/maclock/applemusic/cooldown` (JSON `{"until", "level", "status", "source"}`): la escriben
+la extensión (vía el host) y `applemusic-motion.py`; la respetan todos (extensión, host, MacLock, ahora-suena).
+Ritmo compartido entre procesos (`ratelimit`, cubeta ~1 petición/s, ráfaga 3) en `http()` de `applemusic-motion.py`.
+
+1. **Corregido** — extensión v1.4: cola en serie (≥ 4 s entre peticiones, tope 40/h en la página y en el host),
+   deduplicación (en curso / ya resuelta; se quitó `lyricsDone.delete`); 404 → `.none`; 401/403/429/5xx o red →
+   pausa compartida (Retry-After o 1→2→4…→60 min), sin `.none`; 400 → se descarta sin pausa. Ya no pide la letra de
+   cada pista del reproductor: MacLock la pide con `want/` solo con la pantalla bloqueada. El host filtra los pedidos
+   (TTML o `.none` < 7 días, repetidos < 10 s, pedidos de > 2 min, pausa) y los anota en `lyrics.log`.
+2. **Corregido** — `lyrics_watch`: `want/` una vez por canción tras ~10 s sonando; máx. 3 reintentos (15 → 60 → 300 s)
+   solo sonando y sin pausa; si nadie recogió el pedido (Brave cerrado) no cuenta como intento.
+3. **Corregido** — un solo hilo para el catálogo, solo la pista más reciente (antirrebote 3 s; en caché va directo);
+   cubeta compartida; `.am.json` justo después de la búsqueda; candado por álbum (`flock`) en portada y video.
+4. **Corregido** — `http()` central: pausa compartida para 403/429/5xx (y 401 sin token nuevo); token de la extensión
+   primero, raspado ≤ 1 vez cada 6 h con candado y caché negativa (`token-scrape.json`); fallo de video →
+   `am-<id>.video-fail` (1 día), sin reintentos; tienda configurada (`MACLOCK_STOREFRONT` o la de la cuenta).
+   MacLock: canción → álbum en caché (`am-song-<id>.json`); lo que está en caché no pide token ni red.
+5. **Corregido** — «no encontrada» con fecha (7 días; `nf_at` en `.am.json`); error pasajero no se guarda (esa pista
+   no se reintenta antes de 1 h); índice `norm(título)|norm(primer artista)` → canción (`am-index.json`, compartido
+   con MacLock; si la duración difiere > 5 s se vuelve a buscar); búsquedas `limit=10` con corte en coincidencia
+   exacta. User-Agent honesto (`ahora-suena/1.4 …`, `MacLock/1.4 …`); comprobado con una búsqueda real: responde bien.
+   `.none` de letras también vence a los 7 días.
+Pendiente (riesgo bajo): las letras para ahora-suena las pide la cuenta aunque esa cuenta no reproduzca la canción
+(inherente; ahora con tope y pausa). AlbumOrbs baja la portada de MPRIS (mzstatic, CDN público) una vez por cambio
+de portada en cada monitor.
+
+---
+
 ## shairport-sync
 
 - **Salida `stdout` en AirPlay 2** — 2026-12-06: por omisión sale en **S32_LE a 48 kHz**, no S16_LE/44.1 kHz. Si el
@@ -87,8 +135,9 @@ RECORD del Yamaha: 4096. Fuente `avb` en ahora_suena.py (prioridad sobre el relo
 - Las letras de Apple vienen por **sílabas** («despe» + «luquen»): hay que agruparlas por palabra para que no se
   partan al cambiar de renglón.
 - La letra palabra por palabra solo se obtiene a través de la extensión de MacLock en la página de Apple Music abierta
-  en Brave (v1.3: pedido `want/<songId>`). Si se recarga la extensión, hay que recargar también la pestaña (las
-  páginas viejas conservan el script anterior). El primer pedido puede perderse: se reintenta cada 15 s.
+  en Brave (v1.3: pedido `want/<songId>`; v1.4: cola en serie y pausa compartida, ver arriba). Si se recarga la
+  extensión, hay que recargar también la pestaña (las páginas viejas conservan el script anterior). El primer pedido
+  puede perderse: se reintenta como máximo 3 veces (15 s → 60 s → 300 s).
 - `contentRating == "explicit"` del catálogo da la etiqueta «E».
 - Pantalla completa de Apple Music web a 1920×1080 (para copiar la maqueta): portada de 595 px a 230 px del borde;
   letra desde x = 960, línea actual al ~38 % de la altura, ~48 px en negrita; demás líneas ~30 % de opacidad y

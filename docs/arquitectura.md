@@ -22,7 +22,7 @@ flowchart LR
         SHA["shairport-sync (AirPlay 2)<br/>ahora-airplay-sala.service<br/>stdout S16_LE 44.1 kHz · MPRIS"]
         BRI["ahora_av_bridge.py<br/>ahora-av-bridge.service<br/>RTSP :5200 → Yamaha :1024 · UDP ×3<br/>lee progress/DMAP/FLUSH/sincronía<br/>HTTP 127.0.0.1:8791/status"]
         AS["ahora_suena.py<br/>ahora-suena.service · 127.0.0.1:8780<br/>fuente: bt › airplay › avb › av<br/>caché ~/.cache/ahora-suena"]
-        ML["MacLock: applemusic-motion.py / -lyrics.py<br/>Brave + extensión v1.3<br/>want/&lt;songId&gt; → lyrics/&lt;songId&gt;.ttml"]
+        ML["MacLock: applemusic-motion.py / -lyrics.py<br/>Brave + extensión v1.4<br/>want/&lt;songId&gt; → lyrics/&lt;songId&gt;.ttml"]
         SSH["SSH a la sala<br/>tubería de audio + ahora-sala-tunnel.service<br/>-R 8780 · -L 8790"]
     end
 
@@ -111,8 +111,9 @@ API YNC del Yamaha: canción y play/pausa, con la posición estimada desde el ca
 **Servidor `ahora_suena.py` (PC 1, :8780).** Cada 0.5 s elige la fuente por prioridad **bt › airplay › avb › av**.
 Con canción nueva busca en el catálogo de Apple Music (módulos de MacLock y su token): id, versión correcta (por
 duración), portada en alta y portada animada. La letra palabra por palabra la pide a la extensión de MacLock en
-Brave (deja `want/<songId>` y espera `lyrics/<songId>.ttml`); si no llega, usa LRCLIB y sigue pidiendo la de Apple
-cada 15 s. Todo se guarda en `~/.cache/ahora-suena`. Sirve `/`, `/status`, `/cover`, `/motion` y `/lyrics`.
+Brave (deja `want/<songId>` una vez, cuando la pista lleva ~10 s sonando, y espera `lyrics/<songId>.ttml`); mientras,
+usa LRCLIB, y reintenta la de Apple como máximo 3 veces (15 s → 60 s → 300 s). El catálogo lo consulta un solo hilo
+(solo la pista más reciente) con ritmo y pausa compartidos con MacLock (ver HALLAZGOS.md). Todo se guarda en `~/.cache/ahora-suena`. Sirve `/`, `/status`, `/cover`, `/motion` y `/lyrics`.
 
 **Pantalla de la TV.** `ahora-sala-tunnel.service` abre `ssh -R 8780 -L 8790`: la sala ve el servidor en su
 `127.0.0.1:8780`. Brave (Flatpak) en modo kiosco (`ahora-sala-kiosk`, autoarranque) abre esa página
