@@ -340,6 +340,13 @@ de portada en cada monitor.
   Huecos corregidos: el volumen y la lectura YNC usaban la IP fija de `AHORA_AV_URL`; ahora siguen la IP del
   receptor por mDNS (y la vuelven a buscar tras 3 fallos, máx. 1/min). `ahora.env(.example)` tenía valores con
   espacios y paréntesis sin comillas: `source ahora.env` fallaba; ahora van entre comillas (systemd las quita).
+- **AutoMix por AirPlay 1 (puente al RX-V477)** — 2026-12-07: funciona (iOS 26.1+). El iPhone **no manda ningún
+  estado de «mezclando»**: solo cambia de pista antes de que acabe la anterior, con DMAP nuevo + `progress` cuyo
+  `inicio` cae antes del `fin` de la canción anterior. El solape `(fin_anterior − inicio_nuevo) / 44100` es la mezcla:
+  medido 1.4 s (SACRIFICIO → ALMAS GEMELAS) y 4.6 s (Candy → LA INOCENTE); en un álbum continuo (Tainy) ~0.03 s.
+  Saltar de canción con AutoMix tampoco manda FLUSH (solape de 80–110 s = la canción no terminó). Como el `inicio`
+  marca el instante exacto en que empieza la canción nueva dentro del audio, la letra y la portada cambian en el
+  momento correcto aunque la anterior siga sonando de fondo unos segundos.
 - **Apagar la TV** por red requiere vincular la PC con la TV LG (aviso en pantalla, una vez); el AV en Standby no la
   apaga por HDMI-CEC.
 - **Apagar la sala por SSH** pide autenticación de polkit; desde la sesión gráfica sí se puede:
