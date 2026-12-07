@@ -470,8 +470,14 @@ async def main():
     async def vigilar_anuncio():
         """Si avahi-publish-service muere (p. ej. avahi-daemon se reinició), el iPhone deja de ver la bocina aunque
         el servicio siga activo: se relanza en cuanto se nota."""
+        loop, buscado = asyncio.get_running_loop(), 0.0
         while True:
             await asyncio.sleep(ANUNCIO_REVISAR)
+            # si al arrancar el Yamaha no apareció por mDNS, su puerto (cambia al reiniciarse) sigue sin saberse:
+            # buscarlo cada 30 s para que la primera conexión no pierda tiempo con el puerto de respaldo
+            if ahora_despertar and not ahora_despertar._AV.get("puerto") and time.time() - buscado > 30:
+                buscado = time.time()
+                await loop.run_in_executor(None, av_host, True)
             if pub["p"].poll() is not None:
                 log(f"anuncio mDNS caído (código {pub['p'].returncode}): lo vuelvo a publicar")
                 publicar()
