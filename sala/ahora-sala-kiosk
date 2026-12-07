@@ -5,25 +5,48 @@ URL=http://127.0.0.1:8780/
 PROFILE="$HOME/.var/app/com.brave.Browser/ahora-kiosk"     # dentro del sandbox del Flatpak
 mkdir -p "$PROFILE"
 export DISPLAY="${DISPLAY:-:0}"
+# una sola copia: si la sesión gráfica se reinicia (p. ej. al cargar tarde el driver de video) la copia vieja
+# queda huérfana y dos bucles se pelean por Brave, apilando ventanas
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/ahora-sala-kiosk.lock"
+flock -w 90 9 || exit 0                           # una copia: si hay otra, esperar a que la huérfana (sesión caída) salga
 xset s off -dpms 2>/dev/null
 # 1080p a 60 Hz: el HDMI 1.4 de la sala y el AV solo dan 4K a 30 Hz; a 1080p60 las animaciones van
 # fluidas y la TV escala. Para volver a 4K: AHORA_MODE=3840x2160 AHORA_RATE=30 en ~/.config/ahora-sala.env
 [ -f "$HOME/.config/ahora-sala.env" ] && . "$HOME/.config/ahora-sala.env"
 # solo si hace falta: un cambio de modo con audio sonando dejó trabado PipeWire (HDMI mudo)
 WANT="${AHORA_MODE:-1920x1080}"
-CUR=$(xrandr 2>/dev/null | awk '/^HDMI-A-0/{f=1;next} f&&/\*/{print $1; exit}')
-CURR=$(xrandr 2>/dev/null | awk '/^HDMI-A-0/{f=1;next} f&&/\*/{for(i=2;i<=NF;i++) if($i~/\*/){gsub(/[*+]/,"",$i); print int($i+0.5); exit}}')
-if [ "$CUR" != "$WANT" ] || [ "$CURR" != "${AHORA_RATE:-60}" ]; then
-  xrandr --output HDMI-A-0 --mode "$WANT" --rate "${AHORA_RATE:-60}" 2>/dev/null
+# la salida conectada, sea cual sea su nombre: HDMI-A-0 con amdgpu, HDMI-0 con radeon
+OUT=$(xrandr 2>/dev/null | awk '/ connected/{print $1; exit}')
+CUR=$(xrandr 2>/dev/null | awk -v o="$OUT" '$1==o{f=1;next} f&&/\*/{print $1; exit}')
+CURR=$(xrandr 2>/dev/null | awk -v o="$OUT" '$1==o{f=1;next} f&&/\*/{for(i=2;i<=NF;i++) if($i~/\*/){gsub(/[*+]/,"",$i); print int($i+0.5); exit}}')
+if [ -n "$OUT" ] && { [ "$CUR" != "$WANT" ] || [ "$CURR" != "${AHORA_RATE:-60}" ]; }; then
+  xrandr --output "$OUT" --mode "$WANT" --rate "${AHORA_RATE:-60}" 2>/dev/null
 fi
 while true; do
-  until curl -fsS -o /dev/null --max-time 3 "$URL"; do sleep 5; done
-  ( for s in 8 12; do sleep $s; "$HOME/.local/bin/ahora-hide-pointer"; done ) &
+  xset q >/dev/null 2>&1 || exit 0              # sin sesión gráfica (se cerró): no seguir lanzando Brave
+  until curl -fsS -o /dev/null --max-time 3 "$URL"; do xset q >/dev/null 2>&1 || exit 0; sleep 1; done
+  # sin restaurar la sesión anterior: si Brave se cerró a la fuerza, reabría todas las ventanas viejas
+  # (se acumulaban «Ahora suena» en blanco detrás del kiosco)
+  rm -rf "$PROFILE/Default/Sessions" "$PROFILE/Default/Current Session" "$PROFILE/Default/Current Tabs" \
+         "$PROFILE/Default/Last Session" "$PROFILE/Default/Last Tabs"
+  [ -f "$PROFILE/Default/Preferences" ] && sed -i "s/\"exit_type\":\"[A-Za-z]*\"/\"exit_type\":\"Normal\"/; s/\"exited_cleanly\":false/\"exited_cleanly\":true/" "$PROFILE/Default/Preferences"
+  ( for s in 8 12; do sleep $s; "$HOME/.local/bin/ahora-hide-pointer"; done ) 9>&- &
+  # un Brave del kiosco que siga abierto es de una copia vieja: si no se cierra, el nuevo solo le abre otra
+  # ventana y termina al instante (y el bucle apila ventanas)
+  if pgrep -f "[/]app/brave/brave .*ahora-kiosk" >/dev/null; then
+    pkill -f "[/]app/brave/brave .*ahora-kiosk"; sleep 3; pkill -9 -f "[/]app/brave/brave .*ahora-kiosk"; sleep 1
+  fi
   flatpak run --user com.brave.Browser \
     --user-data-dir="$PROFILE" --kiosk --app="$URL" \
     --no-first-run --no-default-browser-check --password-store=basic \
     --noerrdialogs --disable-infobars --hide-crash-restore-bubble --disable-session-crashed-bubble \
-    --autoplay-policy=no-user-gesture-required --disable-features=Translate,TranslateUI \
-    --ignore-gpu-blocklist --enable-gpu-rasterization
+    --autoplay-policy=no-user-gesture-required \
+    --ignore-gpu-blocklist --enable-gpu-rasterization --enable-zero-copy \
+    --enable-features=AcceleratedVideoDecodeLinuxGL,VaapiVideoDecoder \
+    --disable-features=Translate,TranslateUI,MediaRouter,OptimizationHints,AutofillServerCommunication,InterestFeedContentSuggestions \
+    --disable-extensions --disable-component-update --disable-background-networking --disable-sync \
+    --disable-domain-reliability --no-pings --disable-breakpad --renderer-process-limit=2 \
+    --force-device-scale-factor=1 \
+    9>&-   # Brave no hereda el candado
   sleep 3
 done
