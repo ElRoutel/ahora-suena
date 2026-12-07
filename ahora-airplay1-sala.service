@@ -1,0 +1,16 @@
+[Unit]
+Description=Ahora suena: receptor AirPlay 1 (clásico, con SharePlay en el iPhone) que manda el audio a la sala por SSH
+After=network-online.target pipewire.service
+# mismo nombre MPRIS que el receptor AirPlay 2: solo uno a la vez
+Conflicts=shairport-sync.service ahora-airplay-sala.service
+
+[Service]
+# shairport-sync compilado sin AirPlay 2 (ver README: ~/.local/opt/shairport-classic). Igual que ahora-airplay-sala:
+# audio s16le 44.1 kHz por stdout -> SSH -> ahora-sala-play; metadata y posición por MPRIS.
+EnvironmentFile=%h/Projects/ahora-suena/ahora.env
+ExecStart=/bin/sh -c 'exec %h/.local/opt/shairport-classic/bin/shairport-sync -c %h/Projects/ahora-suena/shairport-sync.conf -a "$$AHORA_AIRPLAY1_NAME" -o stdout -M -g | /usr/bin/ssh -F "$$AHORA_SSH_CONFIG" -o BatchMode=yes -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "$$AHORA_SALA_HOST" .local/bin/ahora-sala-play'
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

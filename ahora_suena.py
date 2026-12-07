@@ -39,6 +39,10 @@ PORT = int(os.environ.get("AHORA_PORT", "8780"))
 OFFSET = float(os.environ.get("AHORA_OFFSET", "-0.5"))          # AirPlay: el audio va por SSH a la sala
 OFFSET_BT = float(os.environ.get("AHORA_OFFSET_BT", "-0.2"))    # Bluetooth: el audio ya está en la sala
 BT_URL = os.environ.get("AHORA_BT_URL", "http://127.0.0.1:8790/bt")
+# receptor Yamaha (AirPlay 1 certificado: con él el iPhone ofrece SharePlay); su API da canción y play/pausa, no el
+# tiempo: la posición se cuenta desde que cambia la canción. Vacío = no se consulta.
+AV_URL = os.environ.get("AHORA_AV_URL", "")
+OFFSET_AV = float(os.environ.get("AHORA_OFFSET_AV", "-2.0"))    # búfer de AirPlay 1 en el receptor (~2 s)
 STOREFRONT = os.environ.get("AHORA_STOREFRONT", "us")
 AIRPLAY_NAME = os.environ.get("AHORA_AIRPLAY_NAME", "")
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
@@ -100,7 +104,7 @@ class State:
                 "id": k,
                 "title": m.get("title"), "artist": m.get("artist"), "album": m.get("album"),
                 "explicit": bool(ex.get("explicit")),
-                "pos": round(max(0.0, self.now_pos() + (OFFSET_BT if self.source == "bt" else OFFSET)), 3),
+                "pos": round(max(0.0, self.now_pos() + {"bt": OFFSET_BT, "av": OFFSET_AV}.get(self.source, OFFSET)), 3),
                 "source": self.source,
                 "duration": ex.get("duration") or self.duration or 0,
                 "has_cover": bool(k) and (bool(ex.get("cover")) or os.path.exists(os.path.join(CACHE, k + ".pict"))),
@@ -142,14 +146,60 @@ def bt_get():
     return j
 
 
+class AvClock:
+    """Posición estimada para el Yamaha: 0 cuando cambia la canción, se congela en pausa."""
+    def __init__(self):
+        self.key, self.base, self.since, self.playing = None, 0.0, time.time(), False
+        self.fail_until = 0.0
+
+    def pos(self):
+        return self.base + (time.time() - self.since if self.playing else 0)
+
+    def update(self, key, playing):
+        now = time.time()
+        if key != self.key:
+            self.key, self.base, self.since, self.playing = key, 0.0, now, playing
+        elif playing != self.playing:
+            self.base, self.since, self.playing = self.pos(), now, playing
+
+
+AVC = AvClock()
+_AV_RE = {k: re.compile(rf"<{k}>(.*?)</{k}>", re.S) for k in ("Feature_Availability", "Playback_Info", "Artist", "Album", "Song")}
+
+
+def av_get():
+    """Lo que el iPhone manda por AirPlay al Yamaha (API YNC); None si no está sonando ahí."""
+    if not AV_URL or time.time() < AVC.fail_until:
+        return None
+    body = b'<YAMAHA_AV cmd="GET"><AirPlay><Play_Info>GetParam</Play_Info></AirPlay></YAMAHA_AV>'
+    try:
+        req = urllib.request.Request(AV_URL, data=body, headers={"Content-Type": "text/xml"})
+        x = urllib.request.urlopen(req, timeout=1.5).read().decode("utf-8", "replace")
+    except Exception:
+        AVC.fail_until = time.time() + 10            # apagado o fuera de la red: no insistir cada medio segundo
+        return None
+    g = {k: (r.search(x).group(1).strip() if r.search(x) else "") for k, r in _AV_RE.items()}
+    if g["Feature_Availability"] != "Ready" or g["Playback_Info"] not in ("Play", "Pause") or not g["Song"]:
+        return None
+    unesc = lambda t: t.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"').replace("&apos;", "'")
+    meta = {"title": unesc(g["Song"]), "artist": unesc(g["Artist"]), "album": unesc(g["Album"])}
+    playing = g["Playback_Info"] == "Play"
+    AVC.update(track_key(meta), playing)
+    return "av", meta, "Playing" if playing else "Paused", AVC.pos(), 0, ""
+
+
 def read_source():
-    """(fuente, meta, estado, posición, duración, portada) — el Bluetooth de la sala manda si está sonando
-    (con él Apple Music permite SharePlay); si no, AirPlay (MPRIS de shairport-sync)."""
+    """(fuente, meta, estado, posición, duración, portada) — manda lo que esté sonando, en este orden:
+    Bluetooth de la sala (SharePlay), AirPlay a la PC (MPRIS de shairport-sync), AirPlay al Yamaha (SharePlay)."""
     b = bt_get()
     if b:
         meta = {"title": b["title"], "artist": b.get("artist", ""), "album": b.get("album", "")}
         return "bt", meta, "Playing" if b["status"] == "playing" else "Paused", b.get("position", 0), b.get("duration", 0), ""
     p = mpris_get()
+    if not p or p.get("PlaybackStatus") not in ("Playing", "Paused"):
+        a = av_get()
+        if a:
+            return a
     if not p:
         return None
     md = p.get("Metadata") or {}
