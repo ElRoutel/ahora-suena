@@ -186,6 +186,11 @@ de portada en cada monitor.
   Biostar: «ErP Control: Disabled» + «PME Wake up from S5: Enabled». El primer intento falló porque el paquete llegó
   12 s después de iniciar el apagado (la PC aún no estaba en S5). Se activó el inicio de sesión automático de LightDM
   (`/etc/lightdm/lightdm.conf.d/70-ahora-autologin.conf`); `sudo` sigue con contraseña y la sala no guarda llaves SSH.
+- **Arranque lento de la sala** — 2026-12-07: la página tardaba 48 s desde que el iPhone elige la bocina. `ufw` tardaba
+  ~13 s en cargar y estaba ordenado `Before=network-pre.target`, así que la red y LightDM lo esperaban. Arreglo (con
+  sudo en la sala): copia de la unidad en `/etc/systemd/system/ufw.service` sin esa línea (ufw carga en paralelo;
+  deshacer: borrar la copia) y `ModemManager` deshabilitado (no hay módem, 11.7 s de CPU). Un drop-in con `Before=`
+  vacío NO sirve: systemd no reinicia esa lista. Además el túnel se reconecta al despertar y el kiosco revisa cada 1 s.
 - **Apagar la sala por SSH** pide autenticación de polkit; desde la sesión gráfica sí se puede:
   `dbus-send --session --dest=org.gnome.SessionManager /org/gnome/SessionManager org.gnome.SessionManager.RequestShutdown`.
 - **Ventanas acumuladas del kiosco** — 2026-12-07: matar Brave a la fuerza para recargar la TV hacía que al reabrir
