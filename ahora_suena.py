@@ -20,6 +20,8 @@ applemusic-motion.py, común a MacLock; la letra de Apple se pide una vez por ca
   GET /cover?id=K     portada (alta de Apple, o la que mandó el iPhone)
   GET /motion?id=K    portada animada (mp4 en bucle) si el álbum la tiene
   GET /lyrics?id=K    {"apple": [...], "timing": "Word"|"Line"} o {"synced", "plain"} (LRCLIB)
+  GET /ritmo?desde=N  orbes al ritmo: cuadros [n, en, nivel, golpe] del puente (`en` = s hasta que suenan, ya con el
+                      desfase); POST /ritmo con «on»/«off» lo prende/apaga sin reiniciar (se recuerda)
 
 Variables: AHORA_HOST/AHORA_PORT (127.0.0.1:8780), AHORA_OFFSET (s que se suman a la posición:
 negativo = el audio llega tarde a la sala, p. ej. por el SSH), AHORA_STOREFRONT (la de la cuenta, o us), AHORA_AIRPLAY_NAME
@@ -51,6 +53,11 @@ OFFSET_AV = float(os.environ.get("AHORA_OFFSET_AV", "-2.0"))    # búfer de AirP
 # puente AirPlay hacia el Yamaha (ahora_av_bridge.py): da la posición real a partir de la sincronía RTP
 BRIDGE_URL = os.environ.get("AHORA_BRIDGE_URL", "http://127.0.0.1:8791/status")
 OFFSET_AVB = float(os.environ.get("AHORA_OFFSET_AVB", "0"))
+# orbes al ritmo (tamaño de los paquetes de audio que ve el puente): AHORA_RITMO=0 lo apaga de entrada;
+# AHORA_RITMO_DESFASE: segundos extra (+ = el pulso más tarde) para ajustarlo al oído
+RITMO_URL = os.environ.get("AHORA_RITMO_URL") or BRIDGE_URL.rsplit("/", 1)[0] + "/ritmo"
+RITMO_DESFASE = float(os.environ.get("AHORA_RITMO_DESFASE", "0"))
+RITMO_FUERZA = float(os.environ.get("AHORA_RITMO_FUERZA", "1"))
 # la bocina que la pantalla recomienda elegir: la del puente al Yamaha (conserva SharePlay y enciende todo)
 AIRPLAY_NAME = (os.environ.get("AHORA_PANTALLA_BOCINA") or os.environ.get("AHORA_BRIDGE_NAME")
                 or os.environ.get("AHORA_AIRPLAY_NAME", ""))
@@ -59,6 +66,7 @@ CACHE = os.path.expanduser("~/.cache/ahora-suena")
 MACLOCK = os.path.expanduser("~/.config/quickshell/MacLock")
 AM_STATE = os.path.expanduser("~/.cache/maclock/applemusic")
 os.makedirs(CACHE, exist_ok=True)
+RITMO_APAGADO = os.path.join(CACHE, "ritmo-apagado")     # existe = apagado (POST /ritmo off)
 UA = {"User-Agent": "ahora-suena/1.4 (Python-urllib; uso personal)"}    # el mismo para LRCLIB y Apple
 NOTFOUND_TTL = 7 * 86400        # canción que no está en Apple: se vuelve a buscar a la semana
 TRANSIENT_WAIT = 3600           # error pasajero de Apple: no se guarda; esa pista no se reintenta antes de 1 h
@@ -88,6 +96,26 @@ AL = load_module("am_lyrics", "applemusic-lyrics.py")
 if AM:
     AM.UA = UA["User-Agent"]
 STOREFRONT = os.environ.get("AHORA_STOREFRONT") or (AM.storefront() if AM and hasattr(AM, "storefront") else "us")
+
+
+def ritmo_on():
+    return os.environ.get("AHORA_RITMO", "1") != "0" and not os.path.exists(RITMO_APAGADO)
+
+
+def ritmo_ajustar(j, desfase_lyr=OFFSET_AVB, desfase=RITMO_DESFASE):
+    """Cuadros del puente → para la página: `en` corre igual que la letra (el desfase de la letra negativo = el audio
+    se oye más tarde) más el desfase propio del ritmo."""
+    extra = desfase - desfase_lyr
+    f = [[n, round(en + extra, 3), nivel, golpe] for n, en, nivel, golpe in j.get("f", [])]
+    return {"ok": bool(j.get("ok")), "n": j.get("n", 0), "f": f}
+
+
+def ritmo_get(desde):
+    try:
+        j = json.load(urllib.request.urlopen(f"{RITMO_URL}?desde={int(desde)}", timeout=0.5))
+    except Exception:
+        return {"ok": False, "n": 0, "f": []}
+    return ritmo_ajustar(j)
 
 
 def track_key(m):
@@ -132,6 +160,8 @@ class State:
                 "lyrics_v": ex.get("lyrics_v", 0),
                 "airplay_name": AIRPLAY_NAME,
                 "av_volume": AVV.get() if AV_URL else None,
+                # pulso de los orbes: solo por el puente (es el que ve los paquetes de audio)
+                "ritmo": {"fuerza": RITMO_FUERZA} if (self.source == "avb" and ritmo_on()) else None,
                 "server_time": time.time(),
             }
 
@@ -590,6 +620,10 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/motion":
             if ex.get("video") and os.path.exists(ex["video"]): return self.send_file(ex["video"], "video/mp4")
             return self.send(404, b"", "text/plain")
+        if u.path == "/ritmo":
+            if not ritmo_on(): return self.send(200, {"ok": False, "n": 0, "f": []})
+            desde = (urllib.parse.parse_qs(u.query).get("desde") or ["0"])[0]
+            return self.send(200, ritmo_get(desde if desde.isdigit() else 0))
         if u.path == "/lyrics":
             if not ok_key or "lyrics" not in ex: return self.send(202, {"pending": True})
             return self.send(200, ex["lyrics"] or {})
@@ -599,6 +633,22 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, open(f, "rb").read(), MIME.get(os.path.splitext(f)[1], "application/octet-stream"),
                              "max-age=3600" if "/fonts/" in f else "no-cache")
         self.send(404, b"no", "text/plain")
+
+
+    def do_POST(self):
+        u = urllib.parse.urlparse(self.path)
+        if u.path != "/ritmo":
+            return self.send(404, b"no", "text/plain")
+        n = min(16, int(self.headers.get("Content-Length") or 0))
+        v = self.rfile.read(n).decode("latin-1").strip().lower() if n else ""
+        if v not in ("on", "off"):
+            return self.send(400, {"error": "manda on u off"})
+        if v == "off":
+            open(RITMO_APAGADO, "w").close()
+        elif os.path.exists(RITMO_APAGADO):
+            os.remove(RITMO_APAGADO)
+        log("orbes al ritmo:", "prendido" if ritmo_on() else "apagado")
+        return self.send(200, {"ritmo": ritmo_on()})
 
 
 def lyrics_watch():

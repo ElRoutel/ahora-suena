@@ -156,7 +156,7 @@
   // ---------- orbes (port de MacLock orbs.frag a WebGL) ----------
   const ORB_VS = "attribute vec2 p; varying vec2 v; void main(){ v = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }";
   const ORB_FS = `precision mediump float;
-    varying vec2 v; uniform float t, aspect; uniform vec3 base, c0, c1, c2, c3, c4;
+    varying vec2 v; uniform float t, aspect, gain; uniform vec3 base, c0, c1, c2, c3, c4;
     vec3 orb(vec3 col, vec3 c, float r, float fx, float fy, float px, float py, float ax, float ay, float cx, float cy, vec2 uv) {
       vec2 center = vec2(aspect * (cx + ax * sin(t * fx + px)), cy + ay * cos(t * fy + py));
       float breathe = 1.0 + 0.16 * sin(t * (fx + fy) * 0.7 + px * 1.3);
@@ -172,6 +172,7 @@
       col = orb(col, c3, 0.50, 0.11, 0.19, 1.3, 5.0, 0.34, 0.26, 0.25, 0.72, uv);
       col = orb(col, c4, 0.40, 0.33, 0.29, 3.7, 3.3, 0.25, 0.25, 0.50, 0.50, uv);
       float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+      col = base + (col - base) * gain;                         // pulso: los orbes se encienden sobre el fondo
       gl_FragColor = vec4(col + (n - 0.5) / 255.0, 1.0);
     }`;
   // fondo difuso: basta con 1/5 de la resolución; cuadros por segundo según lo que pasa (el CPU de la sala es viejo)
@@ -188,11 +189,11 @@
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(pr, "p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
     const U = n => gl.getUniformLocation(pr, n);
-    const u = { t: U("t"), aspect: U("aspect"), base: U("base"), c: [0,1,2,3,4].map(i => U("c" + i)) };
+    const u = { t: U("t"), aspect: U("aspect"), gain: U("gain"), base: U("base"), c: [0,1,2,3,4].map(i => U("c" + i)) };
     const size = () => { cv.width = Math.max(64, Math.round(innerWidth * SCALE)); cv.height = Math.max(36, Math.round(innerHeight * SCALE)); gl.viewport(0, 0, cv.width, cv.height); };
     addEventListener("resize", size); size();
-    return { draw(t, pal) {
-      gl.uniform1f(u.t, t); gl.uniform1f(u.aspect, cv.width / cv.height);
+    return { draw(t, pal, gain) {
+      gl.uniform1f(u.t, t); gl.uniform1f(u.aspect, cv.width / cv.height); gl.uniform1f(u.gain, gain);
       gl.uniform3fv(u.base, pal.base); pal.orbs.forEach((c, i) => gl.uniform3fv(u.c[i], c));
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     } };
@@ -225,13 +226,51 @@
   }
   let target = DEFAULT_PAL, shown = JSON.parse(JSON.stringify(DEFAULT_PAL));
   const lerp = (a, b, k) => a.map((x, i) => x + (b[i] - x) * k);
-  let orbT = 0, orbLast = 0;
+  // ---------- orbes al ritmo ----------
+  // El puente no puede descifrar el audio (MFi), pero el tamaño de cada paquete ALAC sigue a la música: de ahí
+  // salen ~31 cuadros/s [n, en, nivel, golpe] (`en` = s hasta que suena). Se piden cada ~0.4 s (llegan ~1.8 s antes
+  // de sonar) y se aplican a su hora con suavizado (sube en ~60 ms, baja en ~280 ms: sin parpadeo).
+  // Apagado: ?ritmo=0 en la URL, o POST /ritmo «off» en el servidor (st.ritmo = null).
+  const RITMO_URL_OFF = /[?&]ritmo=0/.test(location.search);
+  const rit = { n: 0, buf: [], pidiendo: false, pedidoAt: 0, golpe: 0, nivel: 0.5, ultimo: 0 };
+  const ritmoOn = () => !RITMO_URL_OFF && !!st?.ritmo && st.active && !st.paused;
+  async function pedirRitmo(now) {
+    if (rit.pidiendo || now - rit.pedidoAt < 400) return;
+    rit.pidiendo = true; rit.pedidoAt = now;
+    const t0 = performance.now(), r = await get("/ritmo?desde=" + rit.n);
+    const at = (t0 + performance.now()) / 2;             // el puente midió `en` a medio camino (≈ RTT/2)
+    rit.pidiendo = false;
+    if (!r || !r.ok) return;
+    if (r.n < rit.n) rit.buf = [];                       // el puente se reinició: el contador volvió a empezar
+    rit.n = r.n;
+    for (const [n, en, nivel, golpe] of r.f) rit.buf.push([at + en * 1000, nivel, golpe]);
+    if (rit.buf.length > 400) rit.buf.splice(0, rit.buf.length - 400);
+  }
+  // valor que suena ahora (los cuadros vienen en orden); 0 de pulso si no hay datos de este instante
+  function pulsoAhora(now, dt) {
+    let g = 0, l = 0.5;
+    const b = rit.buf;
+    // los orbes se dibujan a 20 fps y los cuadros van a ~31/s: el golpe más alto de los que pasaron desde el anterior
+    while (b.length > 1 && b[1][0] <= now) { const x = b.shift(); if (now - x[0] < 120) g = Math.max(g, x[2]); }
+    if (b.length && b[0][0] <= now && now - b[0][0] < 120) { l = b[0][1]; g = Math.max(g, b[0][2]); }
+    const k = (obj, v) => 1 - Math.exp(-dt / (v > obj ? 0.06 : 0.28));
+    rit.golpe += (g - rit.golpe) * k(rit.golpe, g);
+    rit.nivel += (l - rit.nivel) * k(rit.nivel, l);
+    const f = st?.ritmo?.fuerza ?? 1;
+    // golpe con curva (resalta los ataques y deja la base quieta) + un poco del nivel
+    return 1 + f * (0.30 * Math.pow(rit.golpe, 1.6) + 0.12 * (rit.nivel - 0.5));
+  }
+  let orbT = 0, orbLast = 0, gainShown = 1;
   function drawOrbs(now) {
+    const on = ritmoOn();
+    if (on) pedirRitmo(now); else if (rit.buf.length) rit.buf = [];
     if (!orbs || now - orbLast < 1000 / ORB_FPS() - 2) return;
     const dt = Math.min(0.25, (now - orbLast) / 1000); orbLast = now; orbT += dt;
     const k = 1 - Math.exp(-dt / 0.6), tp = st?.active ? target : DEFAULT_PAL;
     shown = { base: lerp(shown.base, tp.base, k), orbs: shown.orbs.map((o, i) => lerp(o, tp.orbs[i], k)) };
-    orbs.draw(orbT, shown);
+    // apagado o en pausa: vuelve suave a 1 (sin salto)
+    gainShown = on ? pulsoAhora(now, dt) : gainShown + (1 - gainShown) * (1 - Math.exp(-dt / 0.3));
+    orbs.draw(orbT, shown, gainShown);
   }
 
   // ---------- portada ----------

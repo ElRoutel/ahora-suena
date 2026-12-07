@@ -38,6 +38,7 @@ Mapa completo (máquinas, servicios, puertos y flujos de audio, metadata y contr
 |---|---|
 | `ahora_suena.py` | servidor de la PC 1: estado, portada, letra (`/status`, `/cover`, `/motion`, `/lyrics`) |
 | `web/index.html` | la pantalla (orbes WebGL, letra con relleno por palabra, «• • •» en silencios) |
+| `ahora_ritmo.py` | ritmo para los orbes a partir del tamaño de los paquetes de audio del puente |
 | `ahora-suena.service` | servicio de usuario del servidor |
 | `ahora-airplay-sala.service` + `shairport-sync.conf` | receptor AirPlay que manda el audio a la sala por SSH (stdout fijo en S16_LE 44.1 kHz) |
 | `ahora_despertar.py` | encendido automático: despierta la TV, el AV y la PC de la sala al elegir la bocina |
@@ -116,6 +117,19 @@ Prueba de punta a punta: apagar la TV y el AV con sus controles y suspender la s
 elegir «Sala (Yamaha)» en el iPhone. Por la ruta de shairport («Routel Desktop»), si la sala estaba dormida la
 tubería SSH de audio falla y el servicio se reinicia: el primer intento despierta todo pero puede cortarse; a los
 ~20–30 s se vuelve a elegir la bocina.
+
+## Orbes al ritmo
+
+Con «Sala (Yamaha)» el brillo de los orbes del fondo late con la canción. El audio va cifrado con la llave MFi del
+Yamaha y no se puede abrir (ver HALLAZGOS), pero el **tamaño** de cada paquete ALAC (352 muestras, 8 ms) sube con el
+volumen y con cada golpe. `ahora_ritmo.py` lo convierte en `nivel` y `golpe` ~31 veces por segundo, en el puente y
+**después** de reenviar cada paquete (el audio al Yamaha no espera). Cada valor lleva su marca RTP; con la sincronía
+se sabe cuándo suena (~1.8 s después de llegar), y la página lo aplica a esa hora con suavizado.
+
+- Apagar/prender en caliente: `curl -d off 127.0.0.1:8780/ritmo` / `curl -d on 127.0.0.1:8780/ritmo` (se recuerda).
+- De entrada: `AHORA_RITMO=0` en `ahora.env` (puente y servidor). En la página: `?ritmo=0`.
+- Ajustes: `AHORA_RITMO_DESFASE` (s; + = pulso más tarde), `AHORA_RITMO_FUERZA` (1 = normal).
+- Por Bluetooth o por shairport no hay pulso (no pasan por el puente); los orbes quedan como siempre.
 
 ## Ajustes
 
