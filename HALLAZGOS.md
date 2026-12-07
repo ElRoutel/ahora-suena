@@ -127,6 +127,14 @@ entre cuadros 0.10 (sin parpadeo). Correlación brillo ↔ golpes por reloj de p
 (subida del suavizado de 60 ms + muestreo a 20 fps). Se lee el búfer 60 ms adelantado → atraso 10 ms. Esto mide la
 hora que da la sincronía RTP (la misma con la que la letra va bien); falta confirmarlo al oído en la sala.
 
+**CPU de la sala** — 2026-12-07 (/proc/stat 60 s): con música real y la página anterior, 7.9 % total (Brave 24 % de
+un núcleo). Página nueva con el ritmo apagado y una canción «sonando» simulada: 7.0 % (Brave 21 %). La medición con
+el ritmo prendido quedó **pendiente**: la prueba se interrumpió. Costo esperado: una petición pequeña cada 0.4 s
+(además de `/status` cada 0.7 s) y una uniforme más en el shader; los orbes siguen a 20 fps y 1/5 de resolución.
+Para medirlo, con música por «Sala (Yamaha)»: `/proc/stat` de la sala 60 s con `curl -d on|off 127.0.0.1:8780/ritmo`.
+**Error a no repetir**: para simularlo se paró `ahora-av-bridge` y se puso un puente falso en :8791; «Sala (Yamaha)»
+desapareció del iPhone mientras el usuario quería usarla. Las pruebas van en otros puertos sin tocar los servicios.
+
 ---
 
 ## Uso de los servidores de Apple (auditoría 2026-12-07)
