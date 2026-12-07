@@ -283,6 +283,29 @@ de portada en cada monitor.
   demás personas a la derecha; `group` (ambos) y `other` (intros, voces sueltas) a la izquierda. El parser compartido
   con MacLock (`applemusic-lyrics.py`) ahora devuelve `agent` por línea y `agents`; `lados_duo()` en ahora_suena
   marca `side: "r"`. Todo sale de los TTML ya guardados: ninguna petición nueva a Apple.
+  **Corregido el mismo día (ver la entrada siguiente): esa regla fija no es la de la app.**
+- **Duetos: la app de Apple Music alterna de lado cuando cambia la voz** — 2026-12-07: el usuario veía en la TV
+  líneas del lado contrario al del iPhone. Con PASIEMPRE (v2000 + 6 personas) la regla fija dejaba v1 a la izquierda
+  y v2…v6 (95 de 113 líneas) a la derecha, y el intro `other` a la izquierda. Fuentes:
+  - Apple, guía de TTML para letras: tipos `person`/`group`/`other`; «si hay varios agentes, la función Dueto pone la
+    letra en lados opuestos»; `ttm:agent` va en un solo nivel (`<div>` **o** `<p>`).
+  - Código de Apple ya en la caché de Brave (MusicKit web, `amp-lyrics-display-synced-line`, sin pedir nada):
+    `agent = p["ttm:agent"] || "v1"` y `is-secondary-vocalist = agent !== "v1"` → derecha; dueto = alguna línea no
+    v1, ancho 75 %. Es la regla de **music.apple.com**, no la del iPhone (ahí todo lo que no sea v1 va a la derecha,
+    incluso `group`/`other`).
+  - Implementaciones que imitan la **app** (AMLL `ttml/amll-converter.ts` «Apple Music 风格的对唱识别», Gramophone
+    `SemanticLyrics.kt` TTML_AGENT_SMART_SIDES, am-lyrics `calculateLineAlignments`): la primera voz a la izquierda
+    (a la derecha si es `other`), **cada cambio de voz cambia de lado**, `group` siempre a la izquierda y no cuenta
+    para alternar. En Gramophone #470, alguien que revisó la app: «en la app oficial `other` va a la derecha»; ancho
+    de dueto 85 % (`lyrics_karaoke_duet_line_width_percent`). Gramophone y am-lyrics además invierten todo si ≥ 85 %
+    queda a la derecha: heurística propia (era un TODO), no se copió.
+  Ahora `lados_duo()` alterna así (cambian 36 de las 42 letras con más de una voz; las de dos personas que empiezan
+  con v1 quedan igual), y en duetos las líneas ocupan 80 % de la columna (antes `.ln` medía 62u de 64u y `.ln.r` solo se movía
+  2u: casi solo cambiaba la alineación). Caché revisada: el `<p>` siempre trae su agente; `<div>` (41 letras) y
+  `<body>` (12) también lo traen como resumen (31 `<div>` no coinciden con sus `<p>`): se usa el del `<p>` y, si
+  faltara, el del `<div>`/`<body>` (parser compartido, mismo formato para MacLock). Ningún `<span>` trae agente y
+  ningún x-bg es de otra voz: el coro de fondo va dentro de su línea y la sigue. Letras por línea (`Line`) también
+  traen agentes. LRCLIB no trae: sin lados. La TV necesita recargar la página para el ancho del 80 %.
 - **El Yamaha volvió a perder su IP** — 2026-12-07 04:07, ya con la reserva DHCP en el router: la conexión AirPlay se
   cerró y el AV respondió por mDNS en 169.254.x.x (dirección autoasignada); esta PC no tiene ruta a 169.254/16, así
   que ni el relay ni la API YNC lo alcanzan. El puente no se había reiniciado (corre desde 02:46): no lo causó un
