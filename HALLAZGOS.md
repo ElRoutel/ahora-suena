@@ -331,6 +331,15 @@ de portada en cada monitor.
   sola vuelta. Ahora `desescapar()` usa `html.unescape` hasta que el texto no cambia.
 - **Anuncio mDNS sin vigilancia**: si `avahi-publish-service` moría, el servicio seguía «activo» pero el iPhone ya no
   veía «Sala (Yamaha)». El puente lo revisa cada 5 s y lo relanza.
+- **ahora-doctor y huecos de diagnóstico** — 2026-12-07: `ahora_doctor.py` (solo lectura, `--json`, `--sin-sala`,
+  `esperar-y-reiniciar`) revisa servicios, puente (`GET /salud`: IP/puerto del receptor en uso, anuncio vivo, código
+  más nuevo que el arranque), receptor por mDNS (link-local, puerto/IP distintos), Apple (pausa, host, pedidos sin
+  recoger) y la sala (bucles/ventanas del kiosco, 1080p60, amdgpu, kiosco distinto del repo) y apunta al síntoma de
+  SOLUCION-PROBLEMAS. Lección al probarlo: un puente viejo contesta `/status` a cualquier ruta, así que el doctor
+  exige la clave `anuncio_vivo` antes de fiarse de `/salud`.
+  Huecos corregidos: el volumen y la lectura YNC usaban la IP fija de `AHORA_AV_URL`; ahora siguen la IP del
+  receptor por mDNS (y la vuelven a buscar tras 3 fallos, máx. 1/min). `ahora.env(.example)` tenía valores con
+  espacios y paréntesis sin comillas: `source ahora.env` fallaba; ahora van entre comillas (systemd las quita).
 - **Apagar la TV** por red requiere vincular la PC con la TV LG (aviso en pantalla, una vez); el AV en Standby no la
   apaga por HDMI-CEC.
 - **Apagar la sala por SSH** pide autenticación de polkit; desde la sesión gráfica sí se puede:

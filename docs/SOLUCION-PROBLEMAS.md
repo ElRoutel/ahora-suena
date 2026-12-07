@@ -13,6 +13,13 @@ causas en orden de probabilidad → arreglo → verificación → referencia.
 
 ---
 
+
+> **Primero: `ahora-doctor`** (en el repo: `./ahora_doctor.py`; instalado: `~/.local/bin/ahora-doctor`). Es de solo
+> lectura, revisa la PC, el puente, el receptor, Apple y la sala, y termina cada problema con su síntoma (`→ S03`).
+> `ahora-doctor --json` para agentes (código de salida 0/1/2 = ok/avisos/fallas), `--sin-sala` para no entrar por
+> SSH. Para reiniciar sin cortar la música: `ahora-doctor esperar-y-reiniciar ahora-av-bridge ahora-suena`
+> (sustituye a R02). Las recetas de abajo sirven si el doctor no basta o no está instalado.
+
 ## 0. Reglas de seguridad (obligatorias)
 
 1. **Nunca reiniciar ni parar** `ahora-av-bridge`, `ahora-airplay-sala`, `ahora-airplay1-sala` ni `ahora-suena` si

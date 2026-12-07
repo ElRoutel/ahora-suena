@@ -11,6 +11,11 @@ por niveles) y [../HALLAZGOS.md](../HALLAZGOS.md) (problemas reales y cómo se a
 
 ---
 
+
+> Al terminar cada nivel, corre **`./ahora_doctor.py`** (o `ahora-doctor` si lo enlazaste en `~/.local/bin`): dice
+> qué falta y te manda al síntoma de [SOLUCION-PROBLEMAS.md](SOLUCION-PROBLEMAS.md). Instalarlo:
+> `ln -sf ~/Projects/ahora-suena/ahora_doctor.py ~/.local/bin/ahora-doctor`.
+
 ## 1. Qué es
 
 «Ahora suena» muestra en la TV de la sala una pantalla «Now Playing» al estilo de Apple Music para lo que suena

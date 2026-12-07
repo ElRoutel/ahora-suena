@@ -50,6 +50,35 @@ BT_URL = os.environ.get("AHORA_BT_URL", "http://127.0.0.1:8790/bt")
 # receptor Yamaha (AirPlay 1 certificado: con él el iPhone ofrece SharePlay); su API da canción y play/pausa, no el
 # tiempo: la posición se cuenta desde que cambia la canción. Vacío = no se consulta.
 AV_URL = os.environ.get("AHORA_AV_URL", "")
+try:                                     # la IP del Yamaha por mDNS (la de AHORA_AV_URL puede quedar vieja)
+    import ahora_despertar as DESP
+except Exception:
+    DESP = None
+_AV_FALLOS = {"n": 0, "buscado": 0.0}
+
+
+def av_url_actual():
+    """AHORA_AV_URL con la IP actual del Yamaha (mDNS, en caché); si no hay mDNS, la del archivo."""
+    if not AV_URL:
+        return ""
+    try:
+        return DESP.av_url() if DESP else AV_URL
+    except Exception:
+        return AV_URL
+
+
+def av_fallo(ok):
+    """Tras 3 fallos seguidos de la API YNC, vuelve a buscar la IP por mDNS (como mucho una vez por minuto)."""
+    if ok:
+        _AV_FALLOS["n"] = 0
+        return
+    _AV_FALLOS["n"] += 1
+    if DESP and _AV_FALLOS["n"] >= 3 and time.time() - _AV_FALLOS["buscado"] > 60:
+        _AV_FALLOS["buscado"] = time.time()
+        try:
+            DESP.av_host(refrescar=True)
+        except Exception:
+            pass
 OFFSET_AV = float(os.environ.get("AHORA_OFFSET_AV", "-2.0"))    # búfer de AirPlay 1 en el receptor (~2 s)
 # puente AirPlay hacia el Yamaha (ahora_av_bridge.py): da la posición real a partir de la sincronía RTP
 BRIDGE_URL = os.environ.get("AHORA_BRIDGE_URL", "http://127.0.0.1:8791/status")
@@ -185,15 +214,16 @@ class AvVolume:
         body = b'<YAMAHA_AV cmd="GET"><Main_Zone><Basic_Status>GetParam</Basic_Status></Main_Zone></YAMAHA_AV>'
         while True:
             try:
-                req = urllib.request.Request(AV_URL, data=body, headers={"Content-Type": "text/xml"})
+                req = urllib.request.Request(av_url_actual(), data=body, headers={"Content-Type": "text/xml"})
                 x = urllib.request.urlopen(req, timeout=1.5).read().decode("utf-8", "replace")
+                av_fallo(True)
                 m = self._RE.search(x)
                 if m:
                     on = m.group(1) == "On"
                     self.val = {"db": int(m.group(2)) / 10 ** int(m.group(3)), "mute": m.group(4) != "Off"} if on else None
                     self.at = time.time()
             except Exception:
-                pass
+                av_fallo(False)
             time.sleep(1 if S.active else 10)
 
 
@@ -283,9 +313,11 @@ def av_get():
         return None
     body = b'<YAMAHA_AV cmd="GET"><AirPlay><Play_Info>GetParam</Play_Info></AirPlay></YAMAHA_AV>'
     try:
-        req = urllib.request.Request(AV_URL, data=body, headers={"Content-Type": "text/xml"})
+        req = urllib.request.Request(av_url_actual(), data=body, headers={"Content-Type": "text/xml"})
         x = urllib.request.urlopen(req, timeout=1.5).read().decode("utf-8", "replace")
+        av_fallo(True)
     except Exception:
+        av_fallo(False)
         AVC.fail_until = time.time() + 10            # apagado o fuera de la red: no insistir cada medio segundo
         return None
     g = {k: (r.search(x).group(1).strip() if r.search(x) else "") for k, r in _AV_RE.items()}

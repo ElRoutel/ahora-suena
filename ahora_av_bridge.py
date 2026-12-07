@@ -418,12 +418,29 @@ async def handle(r_ip, w_ip):
 
 
 # ---------------- HTTP de estado ----------------
+ANUNCIO = {"p": None}                     # proceso avahi-publish-service del anuncio «Sala (Yamaha)»
+INICIO = time.time()
+
+
+def salud():
+    """GET /salud: lo que no se ve en /status, para ahora-doctor (sin datos de la canción)."""
+    p = ANUNCIO["p"]
+    codigo = max(os.path.getmtime(os.path.join(os.path.dirname(os.path.abspath(__file__)), f))
+                 for f in ("ahora_av_bridge.py", "ahora_despertar.py", "ahora_ritmo.py")
+                 if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), f)))
+    return {"av_host": av_host(), "av_port": av_port(), "anuncio_vivo": bool(p and p.poll() is None),
+            "inicio": INICIO, "codigo_mtime": codigo, "codigo_nuevo": codigo > INICIO}
+
+
 async def http(reader, writer):
     try:
         head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 3)
         path = head.split(b" ", 2)[1].decode("latin-1") if head.count(b" ") >= 2 else "/"
         m = re.match(r"/ritmo(?:\?desde=(\d+))?$", path)
-        body = json.dumps(ritmo_json(int(m.group(1) or 0)) if m else C.snapshot()).encode()
+        if path.startswith("/salud"):
+            body = json.dumps(await asyncio.get_running_loop().run_in_executor(None, salud)).encode()
+        else:
+            body = json.dumps(ritmo_json(int(m.group(1) or 0)) if m else C.snapshot()).encode()
         writer.write(b"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n"
                      b"Content-Length: " + str(len(body)).encode() + b"\r\n\r\n" + body)
         await writer.drain()
@@ -462,7 +479,7 @@ async def main():
     hsrv = await asyncio.start_server(http, "127.0.0.1", HTTP_PORT)
     mac = os.environ.get("AHORA_BRIDGE_MAC") or own_mac()
     txt = yamaha_txt()
-    pub = {"p": None}
+    pub = ANUNCIO
 
     def publicar():
         pub["p"] = subprocess.Popen(["avahi-publish-service", f"{mac}@{NAME}", "_raop._tcp", str(RTSP_PORT), *txt])

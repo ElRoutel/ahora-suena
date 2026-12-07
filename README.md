@@ -4,7 +4,7 @@ Pantalla «Now Playing» al estilo Apple Music en la TV de la sala, para lo que 
 portada en alta (y animada si el álbum la tiene), fondo con los colores de la portada y letra
 sincronizada **palabra por palabra** (la de Apple), en 16:9 sin barras negras.
 
-**Guías:** [instalación por niveles](docs/INSTALACION.md) · [solución de problemas (para personas y agentes de IA)](docs/SOLUCION-PROBLEMAS.md) · [riesgos al instalar en otra casa y Docker](docs/instalar-en-otra-casa.md) · [arquitectura](docs/arquitectura.md)
+**Diagnóstico:** `./ahora_doctor.py` (solo lectura; `--json` para agentes). **Guías:** [instalación por niveles](docs/INSTALACION.md) · [solución de problemas (para personas y agentes de IA)](docs/SOLUCION-PROBLEMAS.md) · [riesgos al instalar en otra casa y Docker](docs/instalar-en-otra-casa.md) · [arquitectura](docs/arquitectura.md)
 
 ## Cómo funciona
 

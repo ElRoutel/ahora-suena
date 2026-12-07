@@ -20,6 +20,24 @@ class Desescapar(unittest.TestCase):
         self.assertEqual(A.desescapar("Rock & Roll"), "Rock & Roll")
 
 
+class AvSigueLaIp(unittest.TestCase):
+    def test_url_con_ip_de_mdns(self):
+        with mock.patch.object(A, "AV_URL", "http://10.0.0.2/YamahaRemoteControl/ctrl"), \
+                mock.patch.object(A.DESP, "av_url", return_value="http://10.0.0.9/YamahaRemoteControl/ctrl"):
+            self.assertIn("10.0.0.9", A.av_url_actual())
+
+    def test_tres_fallos_vuelven_a_buscar(self):
+        A._AV_FALLOS.update(n=0, buscado=0.0)
+        with mock.patch.object(A.DESP, "av_host") as busca:
+            for _ in range(3):
+                A.av_fallo(False)
+            busca.assert_called_once_with(refrescar=True)
+            A.av_fallo(False)                       # no más de una vez por minuto
+            busca.assert_called_once()
+        A.av_fallo(True)
+        self.assertEqual(A._AV_FALLOS["n"], 0)
+
+
 class Anuncio(unittest.TestCase):
     def test_se_relanza_si_muere(self):
         lanzados = []
