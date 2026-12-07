@@ -1,0 +1,12 @@
+[Unit]
+Description=Ahora suena: puente AirPlay hacia el Yamaha (reenvía todo, conserva SharePlay y lee la posición)
+After=network-online.target avahi-daemon.service
+
+[Service]
+EnvironmentFile=%h/Projects/ahora-suena/ahora.env
+ExecStart=/usr/bin/python3 %h/Projects/ahora-suena/ahora_av_bridge.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

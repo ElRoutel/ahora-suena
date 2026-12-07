@@ -1,0 +1,113 @@
+# Hallazgos
+
+Bitácora de lo que se ha ido descubriendo al armar «Ahora suena»: qué funciona, qué no y por qué.
+Lo más nuevo va arriba en cada sección. Fechas en formato AAAA-MM-DD.
+
+---
+
+## SharePlay
+
+**Cuándo lo ofrece el iPhone (Apple Music)** — 2026-12-06/07
+
+| Destino del audio | ¿SharePlay? | Notas |
+|---|---|---|
+| Bluetooth a la PC de la sala («Sala TV») | **Sí** | Hizo falta marcarlo en el iPhone como *Tipo de dispositivo → Bocina*. Antes de eso no salía. |
+| AirPlay 1 a un receptor certificado (Yamaha RX-V477) | **Sí** | |
+| AirPlay 2 a shairport-sync (receptor de terceros) | No | Apple solo lo ofrece en AirPlay 2 con HomePod / Apple TV (ellos reproducen la cola compartida desde la nube). |
+| AirPlay 1 a shairport-sync compilado en modo clásico | No | Conecta y suena bien, pero sin botón de SharePlay. |
+
+**Qué decide el botón (pruebas con anuncios mDNS de prueba)** — 2026-12-07
+
+Se publicaron anuncios `_raop._tcp` extra apuntando al shairport clásico, copiando los campos del Yamaha:
+
+1. Copia completa (`ft=0x44F0A00`, `am`, `vs`, `et=0,1`): **el botón de SharePlay sí aparece** un momento, pero la conexión
+   falla: el iPhone pide `POST /auth-setup` (autenticación MFi) y el receptor no puede responderla.
+2. Sin el bit 26 (`ft=0x04F0A00`): el iPhone solo manda `OPTIONS` y cierra: no le queda ningún método de autenticación.
+3. Con el bit 23 (RSA) en vez del 26 (`ft=0x0CF0A00`) pero con otra MAC en el nombre: manda `Apple-Challenge` y cierra al
+   recibir la respuesta — la firma RSA incluye la MAC del receptor y el iPhone la compara con la del nombre anunciado.
+4. Igual que 3 con la MAC real: **conecta y suena, sin SharePlay.**
+
+Conclusión: el iPhone ofrece SharePlay en AirPlay 1 solo a receptores con **autenticación MFi** (chip de Apple en
+equipos certificados). No se imita: es un mecanismo de autenticación de Apple y no se intenta saltar.
+Rutas que sí dan SharePlay: Bluetooth a la sala, o AirPlay al Yamaha.
+
+Bits de `ft` usados (lista de funciones AirPlay): 9 audio, 11 audio redundante, 16–19 metadata/formatos,
+22 (sin confirmar), 23 autenticación RSA, 26 autenticación MFi.
+
+---
+
+## Puente AirPlay hacia el Yamaha (tiempo real con SharePlay)
+
+**Funciona, con SharePlay** — 2026-12-07 (confirmado en el iPhone): `ahora_av_bridge.py` (servicio `ahora-av-bridge`) se anuncia como «Sala (Yamaha)» con el
+TXT del Yamaha (MAC propia, distinta de la de shairport) y reenvía RTSP (TCP :5200 → Yamaha :1024) y los tres canales
+UDP (audio, control, tiempo; reescribe los puertos de `Transport` en SETUP). El `auth-setup` MFi lo contesta el Yamaha,
+así que el iPhone acepta la conexión (no depende de la IP). En AirPlay 1 el RTSP va en claro: `progress:` (inicio/actual/fin
+en RTP, da la duración), DMAP (título/artista/álbum), FLUSH (pausa/salto) y los paquetes de sincronía (0xd4, cada ~1 s)
+con la marca RTP que suena *ya* (descontado el búfer). Posición = (RTP sonando − inicio)/44100. `Audio-Latency` del
+RECORD del Yamaha: 4096. Fuente `avb` en ahora_suena.py (prioridad sobre el reloj estimado `av`), desfase AHORA_OFFSET_AVB.
+- Al cambiar de canción el iPhone manda 2–3 `progress` seguidos (el primero puede ser de la canción anterior); vale el último.
+
+---
+
+## shairport-sync
+
+- **Salida `stdout` en AirPlay 2** — 2026-12-06: por omisión sale en **S32_LE a 48 kHz**, no S16_LE/44.1 kHz. Si el
+  reproductor de la sala lo lee como s16le 44.1 kHz suena ruido blanco en un canal y el otro con el tono bajo.
+  Se fija en la configuración propia: `stdout = { output_rate = 44100; output_format = "S16_LE"; }`.
+- **Metadata por tubería (AirPlay 2)**: se quedaba con la canción anterior y nunca mandaba `prgr` (progreso); el iPhone
+  además manda un «Cargando…» provisional. Se usa **MPRIS** (`org.mpris.MediaPlayer2.ShairportSync`) en su lugar.
+- **AirPlay 1 / modo clásico** — 2026-12-07: el paquete de Arch está compilado solo con AirPlay 2. Para modo clásico
+  hay que compilar aparte sin `--with-airplay-2` (se dejó en `~/.local/opt/shairport-classic`, servicio
+  `ahora-airplay1-sala.service`). Usa el mismo nombre MPRIS: no pueden correr las dos versiones a la vez.
+  El iPhone (AirPlay/1005.x) se conecta con `Apple-Challenge` (RSA); el receptor firma con su MAC real.
+- `-vv` da el intercambio RTSP completo (útil para ver qué pide el iPhone).
+
+---
+
+## Bluetooth (PC de la sala como bocina)
+
+- El adaptador venía bloqueado por rfkill (soft block).
+- Class of Device de la sala: `0x7c0104` (computadora). Aun así SharePlay apareció tras marcarlo en el iPhone como
+  «Bocina»; no hizo falta cambiar la clase.
+- La metadata (título, artista, álbum, posición, duración) llega por AVRCP (`org.bluez.MediaPlayer1`), con posición
+  exacta: es la fuente más precisa. Desfase usado: −0.2 s.
+
+---
+
+## Apple Music / letras
+
+- Catálogo de Apple con el token web de MacLock: la búsqueda debe exigir coincidencia de artista (con iTunes Search
+  salía la portada de otra canción con el mismo título).
+- Las letras de Apple vienen por **sílabas** («despe» + «luquen»): hay que agruparlas por palabra para que no se
+  partan al cambiar de renglón.
+- La letra palabra por palabra solo se obtiene a través de la extensión de MacLock en la página de Apple Music abierta
+  en Brave (v1.3: pedido `want/<songId>`). Si se recarga la extensión, hay que recargar también la pestaña (las
+  páginas viejas conservan el script anterior). El primer pedido puede perderse: se reintenta cada 15 s.
+- `contentRating == "explicit"` del catálogo da la etiqueta «E».
+- Pantalla completa de Apple Music web a 1920×1080 (para copiar la maqueta): portada de 595 px a 230 px del borde;
+  letra desde x = 960, línea actual al ~38 % de la altura, ~48 px en negrita; demás líneas ~30 % de opacidad y
+  desenfocadas; palabras sin cantar ~50 % de blanco.
+
+---
+
+## PC de la sala / TV
+
+- **4K a 60 Hz imposible**: la tarjeta madre de la sala solo tiene HDMI 1.4 (4K máx. 30 Hz) y el AV también se queda en
+  4K30. Se usa 1080p60. Para 4K60 haría falta una tarjeta de video con HDMI 2.0 conectada directo a la TV.
+- **Cambiar la resolución con audio sonando** dejó trabado PipeWire en la sala (la salida HDMI en RUNNING pero sin
+  datos). Se arregla reiniciando `pipewire pipewire-pulse wireplumber`, reconectando el iPhone por Bluetooth y
+  reiniciando el receptor AirPlay de la PC. El kiosco ahora solo cambia el modo si es distinto.
+- La sala tiene el sistema en español: para leer la salida de `pactl` usar `LC_ALL=C`.
+- Con la página nueva (desenfoque en las líneas de letra) el CPU queda ~80 % libre con el fondo animado.
+
+---
+
+## Herramientas y trampas
+
+- `pgrep -f` / `pkill -f` con un patrón que también aparece en la línea de comandos propia (por SSH o en el mismo
+  shell) se encuentra a sí mismo y se mata (código 255 / 144). Usar el truco `"[a]hora-…"`.
+- Captura de la pantalla de la sala: `ffmpeg -f x11grab` por SSH; si se mezcla texto en la salida, recortar todo lo que
+  hay antes del inicio del JPEG (`FF D8`).
+- En la PC 1, `install` es un alias de `paru -S`: para copiar binarios usar `cp` + `chmod`.
+- Vista previa sin iPhone: un proxy que reenvía todo al servidor y cambia `/status` (`paused=false`, posición que
+  avanza) + Chromium sin ventana controlado por CDP para las capturas.

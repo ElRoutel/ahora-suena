@@ -43,6 +43,9 @@ BT_URL = os.environ.get("AHORA_BT_URL", "http://127.0.0.1:8790/bt")
 # tiempo: la posición se cuenta desde que cambia la canción. Vacío = no se consulta.
 AV_URL = os.environ.get("AHORA_AV_URL", "")
 OFFSET_AV = float(os.environ.get("AHORA_OFFSET_AV", "-2.0"))    # búfer de AirPlay 1 en el receptor (~2 s)
+# puente AirPlay hacia el Yamaha (ahora_av_bridge.py): da la posición real a partir de la sincronía RTP
+BRIDGE_URL = os.environ.get("AHORA_BRIDGE_URL", "http://127.0.0.1:8791/status")
+OFFSET_AVB = float(os.environ.get("AHORA_OFFSET_AVB", "0"))
 STOREFRONT = os.environ.get("AHORA_STOREFRONT", "us")
 AIRPLAY_NAME = os.environ.get("AHORA_AIRPLAY_NAME", "")
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
@@ -104,7 +107,7 @@ class State:
                 "id": k,
                 "title": m.get("title"), "artist": m.get("artist"), "album": m.get("album"),
                 "explicit": bool(ex.get("explicit")),
-                "pos": round(max(0.0, self.now_pos() + {"bt": OFFSET_BT, "av": OFFSET_AV}.get(self.source, OFFSET)), 3),
+                "pos": round(max(0.0, self.now_pos() + {"bt": OFFSET_BT, "av": OFFSET_AV, "avb": OFFSET_AVB}.get(self.source, OFFSET)), 3),
                 "source": self.source,
                 "duration": ex.get("duration") or self.duration or 0,
                 "has_cover": bool(k) and (bool(ex.get("cover")) or os.path.exists(os.path.join(CACHE, k + ".pict"))),
@@ -167,6 +170,23 @@ AVC = AvClock()
 _AV_RE = {k: re.compile(rf"<{k}>(.*?)</{k}>", re.S) for k in ("Feature_Availability", "Playback_Info", "Artist", "Album", "Song")}
 
 
+def bridge_get():
+    """El iPhone por el puente hacia el Yamaha: metadata y posición exacta; None si no hay sesión."""
+    try:
+        j = json.load(urllib.request.urlopen(BRIDGE_URL, timeout=1))
+    except Exception:
+        return None
+    if not j.get("connected") or j.get("pos") is None:
+        return None
+    meta = {"title": j.get("title", ""), "artist": j.get("artist", ""), "album": j.get("album", "")}
+    if not meta["title"]:                      # sin DMAP todavía: los nombres del Yamaha
+        a = av_get()
+        if not a:
+            return None
+        meta = a[1]
+    return "avb", meta, "Playing" if j.get("playing") else "Paused", j["pos"], j.get("duration") or 0, ""
+
+
 def av_get():
     """Lo que el iPhone manda por AirPlay al Yamaha (API YNC); None si no está sonando ahí."""
     if not AV_URL or time.time() < AVC.fail_until:
@@ -190,14 +210,15 @@ def av_get():
 
 def read_source():
     """(fuente, meta, estado, posición, duración, portada) — manda lo que esté sonando, en este orden:
-    Bluetooth de la sala (SharePlay), AirPlay a la PC (MPRIS de shairport-sync), AirPlay al Yamaha (SharePlay)."""
+    Bluetooth de la sala (SharePlay), AirPlay a la PC (MPRIS de shairport-sync), AirPlay al Yamaha (SharePlay):
+    primero por el puente (posición real), si no directo (posición estimada)."""
     b = bt_get()
     if b:
         meta = {"title": b["title"], "artist": b.get("artist", ""), "album": b.get("album", "")}
         return "bt", meta, "Playing" if b["status"] == "playing" else "Paused", b.get("position", 0), b.get("duration", 0), ""
     p = mpris_get()
     if not p or p.get("PlaybackStatus") not in ("Playing", "Paused"):
-        a = av_get()
+        a = bridge_get() or av_get()
         if a:
             return a
     if not p:

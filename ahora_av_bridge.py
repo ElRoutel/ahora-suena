@@ -1,0 +1,337 @@
+#!/usr/bin/env python3
+"""Puente AirPlay 1 hacia el Yamaha que sí da el tiempo.
+
+El Yamaha (RX-V477) es AirPlay 1 certificado: con él el iPhone ofrece SharePlay, pero su API no reporta la posición.
+Este puente se anuncia por mDNS como otra bocina con los mismos datos que el Yamaha y reenvía TODO lo que manda el
+iPhone (RTSP por TCP; audio, control y tiempo por UDP) al Yamaha, sin tocar el audio. La autenticación (auth-setup)
+la contesta el propio Yamaha, así que el iPhone sigue viendo un receptor certificado y conserva SharePlay.
+
+De paso lee lo que en AirPlay 1 va en claro:
+  - SET_PARAMETER `progress: inicio/actual/fin` (marcas RTP de la canción) y la metadata DMAP (título, artista...),
+  - los paquetes de sincronía (control, cada ~1 s): marca RTP que está sonando en ese instante,
+  - FLUSH (pausa / adelantar) y TEARDOWN.
+Posición = (RTP sonando - inicio) / 44100. La sirve en JSON en http://127.0.0.1:8791/status para ahora_suena.py.
+"""
+import asyncio
+import json
+import os
+import re
+import signal
+import socket
+import struct
+import subprocess
+import time
+
+AV_HOST = os.environ["AHORA_AV_HOST"]          # IP del Yamaha (en ahora.env)
+AV_PORT = int(os.environ.get("AHORA_AV_RTSP_PORT", "1024"))
+NAME = os.environ.get("AHORA_BRIDGE_NAME", "Sala (Yamaha)")
+RTSP_PORT = int(os.environ.get("AHORA_BRIDGE_PORT", "5200"))
+HTTP_PORT = int(os.environ.get("AHORA_BRIDGE_HTTP", "8791"))
+IFACE = os.environ.get("AHORA_BRIDGE_IFACE", "enp2s0")
+SR = 44100
+# TXT del Yamaha por si avahi-browse no lo encuentra al arrancar
+TXT_FALLBACK = ["txtvers=1", "ch=2", "cn=0,1", "da=true", "et=0,4", "ft=0x44F0A00", "md=0,2", "pw=false",
+                "sv=false", "sr=44100", "ss=16", "tp=UDP", "vn=65537", "vs=141.9", "am=RX-V477", "fv=s9575.1028.0"]
+VERBOSE = os.environ.get("AHORA_BRIDGE_VERBOSE", "") == "1"
+
+
+def log(*a):
+    print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+# ---------------- estado de reproducción ----------------
+class Clock:
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.connected = False
+        self.start = self.end = None       # marcas RTP de la canción (progress)
+        self.play_rtp, self.play_at = None, 0.0   # última sincronía: RTP que suena y cuándo llegó
+        self.frozen = None                 # posición congelada (pausa / FLUSH)
+        self.meta = {}
+        self.latency = None
+        self.changed = time.time()
+
+    def pos(self):
+        if self.start is None:
+            return None
+        if self.frozen is not None or self.play_rtp is None:
+            return self.frozen
+        d = ((self.play_rtp - self.start) & 0xFFFFFFFF)
+        if d > 0x80000000:                # todavía suena el final de la canción anterior
+            d -= 0x100000000
+        return max(0.0, d / SR + (time.time() - self.play_at))
+
+    def playing(self):
+        return self.connected and self.frozen is None and self.play_rtp is not None and time.time() - self.play_at < 2.5
+
+    def duration(self):
+        if self.start is None or self.end is None:
+            return 0
+        return ((self.end - self.start) & 0xFFFFFFFF) / SR
+
+    def snapshot(self):
+        p = self.pos()
+        return {"connected": self.connected, "playing": self.playing(), "pos": None if p is None else round(p, 3),
+                "duration": round(self.duration(), 3), "latency": self.latency, **self.meta,
+                "server_time": time.time()}
+
+
+C = Clock()
+
+
+def dmap_items(b):
+    i = 0
+    while i + 8 <= len(b):
+        tag, n = b[i:i + 4].decode("latin-1"), struct.unpack(">I", b[i + 4:i + 8])[0]
+        yield tag, b[i + 8:i + 8 + n]
+        i += 8 + n
+
+
+def parse_dmap(b):
+    out = {}
+    for tag, v in dmap_items(b):
+        if tag == "mlit":
+            out.update(parse_dmap(v))
+        elif tag in ("minm", "asar", "asal"):
+            out[{"minm": "title", "asar": "artist", "asal": "album"}[tag]] = v.decode("utf-8", "replace")
+    return out
+
+
+def on_request(method, headers, body):
+    """Lo que manda el iPhone al Yamaha."""
+    ct = headers.get("content-type", "")
+    if method == "SET_PARAMETER" and ct.startswith("text/parameters"):
+        m = re.search(rb"progress:\s*(\d+)/(\d+)/(\d+)", body)
+        if m:
+            s, c, e = (int(x) for x in m.groups())
+            new = C.start != s
+            C.start, C.end = s, e
+            if new:
+                log(f"progress: inicio={s} actual={c} fin={e} ({((e - s) & 0xFFFFFFFF) / SR:.1f} s)")
+    elif method == "SET_PARAMETER" and "dmap" in ct:
+        meta = parse_dmap(body)
+        if meta.get("title") and meta != C.meta:
+            C.meta = meta
+            log("pista:", meta.get("artist"), "—", meta.get("title"))
+    elif method == "FLUSH":
+        p = C.pos()
+        C.frozen = p
+        C.play_rtp = None
+        log("FLUSH (pausa o salto) en", None if p is None else round(p, 1))
+    elif method == "RECORD":
+        C.connected = True
+    elif method == "TEARDOWN":
+        log("TEARDOWN")
+        C.reset()
+
+
+def on_sync(data):
+    """Paquete de sincronía (control, iPhone -> Yamaha): RTP que suena en este instante."""
+    if len(data) >= 20 and (data[1] & 0x7F) == 0x54:
+        C.play_rtp = struct.unpack(">I", data[4:8])[0]
+        C.play_at = time.time()
+        if C.frozen is not None:
+            C.frozen = None
+        C.connected = True
+
+
+# ---------------- UDP: un socket por canal, despacha según quién manda ----------------
+class UdpRelay(asyncio.DatagramProtocol):
+    def __init__(self, name, iphone_ip, av_ip, on_from_iphone=None):
+        self.name, self.iphone_ip, self.av_ip = name, iphone_ip, av_ip
+        self.iphone_port = None     # puerto del iPhone para este canal (del SETUP)
+        self.av_port = None         # puerto del Yamaha para este canal (de la respuesta al SETUP)
+        self.av_last_src = None
+        self.on_from_iphone = on_from_iphone
+        self.transport = None
+
+    def connection_made(self, t):
+        self.transport = t
+
+    def datagram_received(self, data, addr):
+        if addr[0] == self.av_ip:
+            self.av_last_src = addr[1]
+            if self.iphone_port:
+                self.transport.sendto(data, (self.iphone_ip, self.iphone_port))
+        else:
+            if self.on_from_iphone:
+                self.on_from_iphone(data)
+            # en el canal de tiempo el Yamaha pregunta desde su puerto: la respuesta va a ese puerto
+            port = self.av_last_src if (self.name == "timing" and self.av_last_src) else self.av_port
+            if port:
+                self.transport.sendto(data, (self.av_ip, port))
+
+    @property
+    def port(self):
+        return self.transport.get_extra_info("sockname")[1]
+
+
+# ---------------- RTSP ----------------
+async def read_msg(reader):
+    """Un mensaje RTSP completo: (primera línea, cabeceras crudas, dict de cabeceras, cuerpo); None al cerrar."""
+    head = await reader.readuntil(b"\r\n\r\n")
+    lines = head[:-4].split(b"\r\n")
+    hdr = {}
+    for ln in lines[1:]:
+        if b":" in ln:
+            k, v = ln.split(b":", 1)
+            hdr[k.decode("latin-1").strip().lower()] = v.decode("latin-1").strip()
+    n = int(hdr.get("content-length", "0") or 0)
+    body = await reader.readexactly(n) if n else b""
+    return lines[0].decode("latin-1"), lines[1:], hdr, body
+
+
+def rebuild(first, raw_lines, body, transport=None):
+    out = [first.encode("latin-1")]
+    for ln in raw_lines:
+        if transport is not None and ln.lower().startswith(b"transport:"):
+            ln = b"Transport: " + transport.encode("latin-1")
+        out.append(ln)
+    return b"\r\n".join(out) + b"\r\n\r\n" + body
+
+
+def set_port(transport, key, port):
+    return re.sub(rf"(^|;){key}=\d+", rf"\g<1>{key}={port}", transport)
+
+
+def get_port(transport, key):
+    m = re.search(rf"(?:^|;){key}=(\d+)", transport)
+    return int(m.group(1)) if m else None
+
+
+async def handle(r_ip, w_ip):
+    iphone_ip = w_ip.get_extra_info("peername")[0]
+    loop = asyncio.get_running_loop()
+    try:
+        r_av, w_av = await asyncio.wait_for(asyncio.open_connection(AV_HOST, AV_PORT), 5)
+    except Exception as e:
+        log("no se pudo conectar al Yamaha:", e)
+        w_ip.close()
+        return
+    log("iPhone conectado desde", iphone_ip)
+    relays = {}
+    pending = asyncio.Queue()    # métodos de las peticiones, para emparejar respuestas
+
+    async def up():
+        while True:
+            first, raw, hdr, body = await read_msg(r_ip)
+            method = first.split(" ", 1)[0]
+            if VERBOSE:
+                log(">>", first, {k: v for k, v in hdr.items() if k not in ("user-agent",)}, len(body))
+            on_request(method, hdr, body)
+            tr = None
+            if method == "SETUP" and "transport" in hdr:
+                tr = hdr["transport"]
+                for ch in ("server", "control", "timing"):
+                    if ch not in relays:
+                        _, proto = await loop.create_datagram_endpoint(
+                            lambda ch=ch: UdpRelay(ch, iphone_ip, AV_HOST, on_sync if ch == "control" else None),
+                            local_addr=("0.0.0.0", 0))
+                        relays[ch] = proto
+                for ch in ("control", "timing"):
+                    p = get_port(tr, f"{ch}_port")
+                    if p:
+                        relays[ch].iphone_port = p
+                        tr = set_port(tr, f"{ch}_port", relays[ch].port)
+            await pending.put(method)
+            w_av.write(rebuild(first, raw, body, tr))
+            await w_av.drain()
+
+    async def down():
+        while True:
+            first, raw, hdr, body = await read_msg(r_av)
+            method = await pending.get() if not pending.empty() else "?"
+            if VERBOSE:
+                log("<<", method, first, {k: v for k, v in hdr.items()}, len(body))
+            tr = None
+            if method == "SETUP" and "transport" in hdr:
+                tr = hdr["transport"]
+                for ch in ("server", "control", "timing"):
+                    p = get_port(tr, f"{ch}_port")
+                    if p and ch in relays:
+                        relays[ch].av_port = p
+                        tr = set_port(tr, f"{ch}_port", relays[ch].port)
+                log("SETUP: puertos del Yamaha", {k: v.av_port for k, v in relays.items()},
+                    "→ puente", {k: v.port for k, v in relays.items()})
+            if method == "RECORD" and "audio-latency" in hdr:
+                C.latency = int(hdr["audio-latency"])
+            w_ip.write(rebuild(first, raw, body, tr))
+            await w_ip.drain()
+
+    tasks = [asyncio.create_task(up()), asyncio.create_task(down())]
+    try:
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for t in done:
+            e = t.exception()
+            if e and not isinstance(e, (asyncio.IncompleteReadError, ConnectionError)):
+                log("error en la conexión:", repr(e))
+    finally:
+        for t in tasks:
+            t.cancel()
+        for p in relays.values():
+            p.transport.close()
+        for w in (w_ip, w_av):
+            w.close()
+        log("conexión cerrada", iphone_ip)
+        if relays:              # era la sesión de audio
+            C.reset()
+
+
+# ---------------- HTTP de estado ----------------
+async def http(reader, writer):
+    try:
+        await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 3)
+        body = json.dumps(C.snapshot()).encode()
+        writer.write(b"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n"
+                     b"Content-Length: " + str(len(body)).encode() + b"\r\n\r\n" + body)
+        await writer.drain()
+    except Exception:
+        pass
+    finally:
+        writer.close()
+
+
+# ---------------- mDNS ----------------
+def own_mac():
+    try:
+        b = bytes.fromhex(open(f"/sys/class/net/{IFACE}/address").read().strip().replace(":", ""))
+        # distinta de la de shairport («Routel Desktop» usa la MAC real): el iPhone agrupa por esa MAC
+        return (bytes([b[0] | 0x02]) + b[1:5] + bytes([b[5] ^ 0x01])).hex().upper()
+    except OSError:
+        return "0A0B0C0D0E0F"
+
+
+def yamaha_txt():
+    try:
+        out = subprocess.run(["avahi-browse", "-rtp", "_raop._tcp"], capture_output=True, text=True, timeout=8).stdout
+        for ln in out.splitlines():
+            f = ln.split(";")
+            if ln.startswith("=") and len(f) > 9 and f[2] == "IPv4" and f[7] == AV_HOST:
+                return re.findall(r'"([^"]*)"', f[9])
+    except Exception:
+        pass
+    return TXT_FALLBACK
+
+
+async def main():
+    srv = await asyncio.start_server(handle, "0.0.0.0", RTSP_PORT)
+    hsrv = await asyncio.start_server(http, "127.0.0.1", HTTP_PORT)
+    mac = os.environ.get("AHORA_BRIDGE_MAC") or own_mac()
+    txt = yamaha_txt()
+    pub = subprocess.Popen(["avahi-publish-service", f"{mac}@{NAME}", "_raop._tcp", str(RTSP_PORT), *txt])
+    log(f"puente «{NAME}» en :{RTSP_PORT} → Yamaha {AV_HOST}:{AV_PORT}; estado en 127.0.0.1:{HTTP_PORT}/status")
+    stop = asyncio.Event()
+    for s in (signal.SIGINT, signal.SIGTERM):
+        asyncio.get_running_loop().add_signal_handler(s, stop.set)
+    try:
+        await stop.wait()
+    finally:
+        pub.terminate()
+        srv.close()
+        hsrv.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
