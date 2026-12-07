@@ -112,7 +112,9 @@ tres canales UDP (audio, control, tiempo), reescribiendo los puertos en `SETUP`.
 (`auth-setup`) la contesta el propio Yamaha, así el iPhone ve un receptor certificado y conserva SharePlay. De paso
 lee lo que va en claro: `progress` (marcas RTP de inicio/fin → duración), DMAP (título, artista, álbum), `FLUSH`
 (pausa o salto) y los paquetes de sincronía (RTP que suena en ese instante). Posición = (RTP sonando − inicio) /
-44100, servida en `127.0.0.1:8791/status`.
+44100, servida en `127.0.0.1:8791/status`. El audio va cifrado con llave MFi y no se abre, pero tras reenviar cada
+paquete el puente anota su tamaño (`ahora_ritmo.py`): nivel y golpe ~31 veces por segundo con su marca RTP, en
+`127.0.0.1:8791/ritmo?desde=N` (`en` = segundos hasta que suena).
 
 **(d) AirPlay directo al Yamaha (respaldo).** Si el iPhone va directo al receptor, `ahora_suena.py` consulta la
 API YNC del Yamaha: canción y play/pausa, con la posición estimada desde el cambio de canción.
@@ -122,11 +124,12 @@ Con canción nueva busca en el catálogo de Apple Music (módulos de MacLock y s
 duración), portada en alta y portada animada. La letra palabra por palabra la pide a la extensión de MacLock en
 Brave (deja `want/<songId>` una vez, cuando la pista lleva ~10 s sonando, y espera `lyrics/<songId>.ttml`); mientras,
 usa LRCLIB, y reintenta la de Apple como máximo 3 veces (15 s → 60 s → 300 s). El catálogo lo consulta un solo hilo
-(solo la pista más reciente) con ritmo y pausa compartidos con MacLock (ver HALLAZGOS.md). Todo se guarda en `~/.cache/ahora-suena`. Sirve `/`, `/status`, `/cover`, `/motion` y `/lyrics`.
+(solo la pista más reciente) con ritmo y pausa compartidos con MacLock (ver HALLAZGOS.md). Todo se guarda en `~/.cache/ahora-suena`. Sirve `/`, `/status`, `/cover`, `/motion`, `/lyrics` y `/ritmo` (paso del puente con el desfase; `POST /ritmo` on/off).
 
 **Pantalla de la TV.** `ahora-sala-tunnel.service` abre `ssh -R 8780 -L 8790`: la sala ve el servidor en su
 `127.0.0.1:8780`. Brave (Flatpak) en modo kiosco (`ahora-sala-kiosk`, autoarranque) abre esa página
-(`web/index.html`: orbes WebGL con los colores de la portada y letra con relleno por palabra) a 1080p60 y la
+(`web/index.html`: orbes WebGL con los colores de la portada, que laten con la música por el puente, y letra con
+relleno por palabra) a 1080p60 y la
 manda por HDMI al Yamaha, que la pasa a la TV LG.
 
 **Encendido automático (`ahora_despertar.py`).** Al elegir la bocina se encienden la TV, el Yamaha y la PC de la
