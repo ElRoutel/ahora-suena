@@ -169,7 +169,7 @@ class Puente(unittest.IsolatedAsyncioTestCase):
         puente = await asyncio.start_server(B.handle, "127.0.0.1", 0)
         try:
             with mock.patch.object(B, "av_host", return_value="127.0.0.1"), \
-                    mock.patch.object(B, "AV_PORT", av.sockets[0].getsockname()[1]), \
+                    mock.patch.object(B, "av_port", return_value=av.sockets[0].getsockname()[1]), \
                     mock.patch.object(B.ahora_despertar, "despertar_en_segundo_plano",
                                       side_effect=RuntimeError("se cayó el despertar")) as dsp:
                 resp = await self._options(puente.sockets[0].getsockname()[1])
@@ -202,7 +202,7 @@ class Puente(unittest.IsolatedAsyncioTestCase):
         def av_host(refrescar=False):
             busquedas.append(refrescar)
             return "127.0.0.1"
-        with mock.patch.object(B, "av_host", av_host), mock.patch.object(B, "AV_PORT", port), \
+        with mock.patch.object(B, "av_host", av_host), mock.patch.object(B, "av_port", return_value=port), \
                 mock.patch.object(B, "AV_ESPERA", 6), mock.patch.object(B, "av_encender", encender):
             r, w, ip = await B.conectar_av(loop)
         w.close()
@@ -218,7 +218,7 @@ class Puente(unittest.IsolatedAsyncioTestCase):
         tmp.close()
         await tmp.wait_closed()
         loop = asyncio.get_running_loop()
-        with mock.patch.object(B, "av_host", return_value="127.0.0.1"), mock.patch.object(B, "AV_PORT", port), \
+        with mock.patch.object(B, "av_host", return_value="127.0.0.1"), mock.patch.object(B, "av_port", return_value=port), \
                 mock.patch.object(B, "AV_ESPERA", 2), mock.patch.object(B, "av_encender", return_value=None):
             with self.assertRaises(OSError):
                 await B.conectar_av(loop)
@@ -253,12 +253,23 @@ AVAHI = """+;enp2s0;IPv4;0011@Sala;_raop._tcp;local
 
 class Mdns(unittest.TestCase):
     def setUp(self):
-        D._AV.update(host=None, t=0.0)
+        D._AV.update(host=None, t=0.0, puerto=None)
 
     def test_encuentra_el_av_y_no_el_puente(self):
         with mock.patch.object(D.subprocess, "run") as run:
             run.return_value.stdout = AVAHI
             self.assertEqual(D.av_mdns(), "169.254.10.20")
+
+    def test_sigue_el_puerto_del_yamaha_y_no_el_del_puente(self):
+        anuncios = [{"ip": "10.0.0.5", "puerto": 5200, "txt": {"am": "RX-V477"}},   # el propio puente
+                    {"ip": "10.0.0.8", "puerto": 1026, "txt": {"am": "RX-V477"}}]
+        with mock.patch.dict(os.environ, ENV):
+            self.assertEqual(D.av_mdns(anuncios), "10.0.0.8")
+            self.assertEqual(D.av_puerto(), 1026)
+
+    def test_puerto_por_defecto_sin_mdns(self):
+        with mock.patch.dict(os.environ, ENV):
+            self.assertEqual(D.av_puerto(), 1024)
 
     def test_prefiere_ip_normal_a_link_local(self):
         anuncios = [{"ip": "169.254.1.1", "puerto": 1024, "txt": {"am": "RX-V477"}},

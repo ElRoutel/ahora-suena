@@ -275,6 +275,17 @@ de portada en cada monitor.
   demás personas a la derecha; `group` (ambos) y `other` (intros, voces sueltas) a la izquierda. El parser compartido
   con MacLock (`applemusic-lyrics.py`) ahora devuelve `agent` por línea y `agents`; `lados_duo()` en ahora_suena
   marca `side: "r"`. Todo sale de los TTML ya guardados: ninguna petición nueva a Apple.
+- **El Yamaha volvió a perder su IP** — 2026-12-07 04:07, ya con la reserva DHCP en el router: la conexión AirPlay se
+  cerró y el AV respondió por mDNS en 169.254.x.x (dirección autoasignada); esta PC no tiene ruta a 169.254/16, así
+  que ni el relay ni la API YNC lo alcanzan. El puente no se había reiniciado (corre desde 02:46): no lo causó un
+  cambio de código. Se arregla reiniciando la red del AV (desenchufarlo ~10 s) para que pida DHCP otra vez.
+- **«Sala (Yamaha)» desapareció** (04:10): el agente de los orbes paró `ahora-av-bridge` para una prueba con un
+  puente falso (`tools/puente_falso.py`) y lo dejó parado. Se mató el falso y se arrancó el real. Regla: ninguna
+  prueba puede parar el puente; se usa otro puerto/servicio.
+- **El Yamaha cambia de puerto AirPlay al reiniciarse** (1024 → 1026 tras ponerle IP fija y reiniciar). El puente
+  tenía 1024 fijo y además filtraba el mDNS por ese puerto. Ahora toma el puerto del anuncio mDNS del Yamaha
+  (descartando el del propio puente, 5200) y `AHORA_AV_RTSP_PORT` queda solo como respaldo. IP fija configurada
+  en el propio Yamaha (DHCP off) para que no vuelva a 169.254.
 - **Apagar la TV** por red requiere vincular la PC con la TV LG (aviso en pantalla, una vez); el AV en Standby no la
   apaga por HDMI-CEC.
 - **Apagar la sala por SSH** pide autenticación de polkit; desde la sesión gráfica sí se puede:

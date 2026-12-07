@@ -287,6 +287,16 @@ def av_host(refrescar=False):
     return AV_HOST
 
 
+def av_port():
+    """Puerto AirPlay actual del Yamaha (mDNS; cambia al reiniciarse). Nunca lanza."""
+    try:
+        if ahora_despertar:
+            return ahora_despertar.av_puerto()
+    except Exception:
+        pass
+    return AV_PORT
+
+
 def av_encender():
     """En un hilo del executor: Power On por YNC si el AV está en Standby. Nunca lanza."""
     try:
@@ -300,7 +310,7 @@ async def conectar_av(loop, abrir=None):
     """Conexión RTSP con el Yamaha → (reader, writer, ip). Si no la acepta: vuelve a buscar su IP por mDNS (pudo
     cambiar), lo enciende por YNC (solo si está en Standby) y reintenta cada segundo hasta AV_ESPERA (cada 5 intentos
     vuelve a buscar la IP); si no, se rinde con la última excepción."""
-    abrir = abrir or (lambda h: asyncio.open_connection(h, AV_PORT))
+    abrir = abrir or (lambda h: asyncio.open_connection(h, av_port()))
     host = await loop.run_in_executor(None, av_host)
     try:
         return (*await asyncio.wait_for(abrir(host), 5), host)
@@ -439,7 +449,7 @@ def yamaha_txt():
             anuncios = ahora_despertar.raop_mdns()
             ip = ahora_despertar.av_host(anuncios=anuncios, ttl=float("inf"))
             for a in anuncios:
-                if a["ip"] == ip and a["puerto"] == AV_PORT:
+                if a["ip"] == ip and a["puerto"] == av_port():
                     return a["txt_lista"]
     except Exception:
         pass
@@ -452,7 +462,7 @@ async def main():
     mac = os.environ.get("AHORA_BRIDGE_MAC") or own_mac()
     txt = yamaha_txt()
     pub = subprocess.Popen(["avahi-publish-service", f"{mac}@{NAME}", "_raop._tcp", str(RTSP_PORT), *txt])
-    log(f"puente «{NAME}» en :{RTSP_PORT} → Yamaha {av_host()}:{AV_PORT}; estado en 127.0.0.1:{HTTP_PORT}/status")
+    log(f"puente «{NAME}» en :{RTSP_PORT} → Yamaha {av_host()}:{av_port()}; estado en 127.0.0.1:{HTTP_PORT}/status")
     stop = asyncio.Event()
     for s in (signal.SIGINT, signal.SIGTERM):
         asyncio.get_running_loop().add_signal_handler(s, stop.set)

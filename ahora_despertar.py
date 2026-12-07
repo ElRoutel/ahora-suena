@@ -108,7 +108,7 @@ def puerto_abierto(host, puerto, timeout=1.0):
 # ---------------- dónde está el Yamaha (mDNS, con la IP de ahora.env de respaldo) ----------------
 # El AV puede perder el DHCP y quedarse en 169.254.x (link-local): no se depende de una IP fija. Se busca su anuncio
 # AirPlay (_raop._tcp, puerto 1024, TXT am=<modelo>); el puente se anuncia con el mismo TXT pero en otro puerto.
-_AV = {"host": None, "t": 0.0}
+_AV = {"host": None, "t": 0.0, "puerto": None}
 _AV_LOCK = threading.Lock()
 
 
@@ -129,14 +129,31 @@ def raop_mdns(timeout=8):
     return res
 
 
-def av_mdns(anuncios=None):
-    """IP del Yamaha según mDNS (None si no aparece). Prefiere una IP normal a una link-local (169.254)."""
+def av_mdns_anuncio(anuncios=None):
+    """Anuncio AirPlay del Yamaha según mDNS (None si no aparece). Prefiere una IP normal a una link-local
+    (169.254). El puerto no es fijo: el Yamaha lo cambia al reiniciarse (1024, 1026…); se descarta el anuncio del
+    propio puente, que copia el TXT del Yamaha pero escucha en AHORA_BRIDGE_PORT."""
     modelo = cfg("AHORA_AV_MODEL", "RX-V477")
-    puerto = int(cfg("AHORA_AV_RTSP_PORT", "1024"))
-    ips = [a["ip"] for a in (raop_mdns() if anuncios is None else anuncios)
-           if a["puerto"] == puerto and a["txt"].get("am") == modelo]
-    ips.sort(key=lambda ip: ip.startswith("169.254."))
-    return ips[0] if ips else None
+    puente = int(cfg("AHORA_BRIDGE_PORT", "5200"))
+    cand = [a for a in (raop_mdns() if anuncios is None else anuncios)
+            if a["txt"].get("am") == modelo and a["puerto"] != puente]
+    cand.sort(key=lambda a: a["ip"].startswith("169.254."))
+    return cand[0] if cand else None
+
+
+def av_mdns(anuncios=None):
+    """IP del Yamaha según mDNS (None si no aparece); de paso guarda su puerto AirPlay actual."""
+    a = av_mdns_anuncio(anuncios)
+    if a and a["puerto"] != _AV["puerto"]:
+        if _AV["puerto"]:
+            log(f"AV: AirPlay cambió de puerto {_AV['puerto']} → {a['puerto']}")
+        _AV["puerto"] = a["puerto"]
+    return a["ip"] if a else None
+
+
+def av_puerto():
+    """Puerto RTSP del Yamaha: el último visto por mDNS; si no, AHORA_AV_RTSP_PORT (1024)."""
+    return _AV["puerto"] or int(cfg("AHORA_AV_RTSP_PORT", "1024"))
 
 
 def av_host_respaldo():
