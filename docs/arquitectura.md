@@ -23,6 +23,7 @@ flowchart LR
         BRI["ahora_av_bridge.py<br/>ahora-av-bridge.service<br/>RTSP :5200 → Yamaha :1024 · UDP ×3<br/>lee progress/DMAP/FLUSH/sincronía<br/>HTTP 127.0.0.1:8791/status"]
         AS["ahora_suena.py<br/>ahora-suena.service · 127.0.0.1:8780<br/>fuente: bt › airplay › avb › av<br/>caché ~/.cache/ahora-suena"]
         ML["MacLock: applemusic-motion.py / -lyrics.py<br/>Brave + extensión v1.4<br/>want/&lt;songId&gt; → lyrics/&lt;songId&gt;.ttml"]
+        DES["ahora_despertar.py<br/>(lo llaman el puente y shairport -B)<br/>WoL TV + sala · YNC Power On"]
         SSH["SSH a la sala<br/>tubería de audio + ahora-sala-tunnel.service<br/>-R 8780 · -L 8790"]
     end
 
@@ -77,10 +78,18 @@ flowchart LR
     HDMI -->|HDMI| YA
     YA -->|HDMI| TV
 
+    %% encendido automático (enlaces 25–29)
+    BRI -.->|al conectar| DES
+    SHA -.->|-B| DES
+    DES -.->|WoL| TV
+    DES -.->|WoL| SSHD
+    DES -.->|YNC Power On| YA
+
     linkStyle 0,3,4,5,6,7,9,10,13,22 stroke:#2563EB,stroke-width:2px
     linkStyle 1,2,8,12,15,16,17 stroke:#16A34A,stroke-width:2px
     linkStyle 11,14 stroke:#9333EA,stroke-width:2px
     linkStyle 18,19 stroke:#64748B,stroke-width:2px
+    linkStyle 25,26,27,28,29 stroke:#9333EA,stroke-width:2px
     linkStyle 20,21,23,24 stroke:#EA580C,stroke-width:2px
 ```
 
@@ -119,6 +128,17 @@ usa LRCLIB, y reintenta la de Apple como máximo 3 veces (15 s → 60 s → 300 
 `127.0.0.1:8780`. Brave (Flatpak) en modo kiosco (`ahora-sala-kiosk`, autoarranque) abre esa página
 (`web/index.html`: orbes WebGL con los colores de la portada y letra con relleno por palabra) a 1080p60 y la
 manda por HDMI al Yamaha, que la pasa a la TV LG.
+
+**Encendido automático (`ahora_despertar.py`).** Al elegir la bocina se encienden la TV, el Yamaha y la PC de la
+sala. Disparos: el puente (c) cuando el iPhone abre la conexión RTSP (en un hilo aparte: el relé y SharePlay no se
+enteran) y shairport-sync (b) con `-B` (= `run_this_before_play_begins`, sin esperar; su salida va al journal, no a la
+tubería de audio). Primero comprueba qué está encendido y solo despierta lo apagado: TV LG (TCP 3000 cerrado →
+paquete mágico WoL a su MAC), PC de la sala (TCP 22 cerrado → WoL a la tarjeta de cable), Yamaha (YNC
+`Basic_Status` en `Standby` → `Power On`; con «Network Standby» contesta apagado). Paquetes mágicos al broadcast de
+la LAN, UDP 9, ×3. Antirrebote compartido entre procesos: una vez cada 2 min. La IP del Yamaha se busca por mDNS
+(su anuncio `_raop._tcp`, puerto 1024, `am=RX-V477`; el puente se anuncia igual pero en :5200) con la de
+`ahora.env` de respaldo. Si el Yamaha no acepta la conexión TCP, el puente vuelve a buscar su IP, lo enciende por
+YNC y reintenta cada segundo hasta 20 s. Las entradas de la TV y del AV no se tocan.
 
 **Regla de SharePlay.** iOS solo ofrece SharePlay con receptores certificados MFi (HomePod, Apple TV, CarPlay,
 receptores AirPlay 1 certificados como el Yamaha) o con bocinas Bluetooth. Con shairport-sync (AirPlay 2 o

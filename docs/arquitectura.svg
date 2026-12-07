@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1100" viewBox="0 0 1800 1100" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', 'Noto Sans', 'DejaVu Sans', sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1225" viewBox="0 0 1800 1225" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', 'Noto Sans', 'DejaVu Sans', sans-serif">
   <title>Ahora suena — mapa de arquitectura</title>
   <defs>
     <filter id="sombra" x="-10%" y="-10%" width="120%" height="130%">
@@ -31,7 +31,7 @@
       .notet { font-size: 15px; font-weight: 700; fill: #3B2F0B; }
     </style>
   </defs>
-  <rect width="1800" height="1100" fill="#F8FAFC"/>
+  <rect width="1800" height="1225" fill="#F8FAFC"/>
   <text x="40" y="48" class="h1">Ahora suena — mapa de arquitectura</text>
   <text x="40" y="72" class="h2">Del iPhone a la pantalla «Now Playing» de la TV de la sala: rutas de audio, metadata y control</text>
   <!-- grupo: iPhone -->
@@ -287,4 +287,10 @@
   <text x="64" y="1015" class="note">• Con AirPlay a un receptor de terceros (shairport-sync, en AirPlay 2 o en modo clásico) no aparece: la ruta (b) funciona, pero sin SharePlay.</text>
   <text x="64" y="1036" class="note">• Por eso el puente (c) no responde la autenticación: reenvía el auth-setup MFi al Yamaha y solo lee lo que va en claro. No se imita ni se salta la autenticación de Apple.</text>
   <text x="64" y="1057" class="note">• Rutas con SharePlay: (a) Bluetooth «Sala TV», (c) puente «Sala (Yamaha)» y (d) AirPlay directo al Yamaha.</text>
+  <!-- nota: encendido automático -->
+  <rect x="40" y="1095" width="1720" height="112" rx="16" fill="#ECFDF5" stroke="#16A34A" stroke-width="1.2"/>
+  <text x="64" y="1123" class="notet">Encendido automático (ahora_despertar.py)</text>
+  <text x="64" y="1149" class="note">• Disparo: el puente (c) al abrir el iPhone la conexión RTSP (en otro hilo, sin detener el relé) y shairport-sync (b) con -B al empezar a sonar. Antirrebote: 1 vez cada 2 min.</text>
+  <text x="64" y="1170" class="note">• Solo despierta lo apagado: TV LG (TCP 3000 cerrado → paquete mágico WoL), PC de la sala (TCP 22 cerrado → WoL a la tarjeta de cable), Yamaha (YNC Standby → Power On).</text>
+  <text x="64" y="1191" class="note">• La IP del Yamaha se busca por mDNS (su anuncio AirPlay), con la de ahora.env de respaldo; si el Yamaha no acepta la conexión, el puente lo busca, lo enciende y reintenta 20 s.</text>
 </svg>

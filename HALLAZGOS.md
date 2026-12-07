@@ -5,6 +5,40 @@ Lo más nuevo va arriba en cada sección. Fechas en formato AAAA-MM-DD.
 
 ---
 
+## Encendido automático (TV, Yamaha, PC de la sala)
+
+**El Yamaha perdió el DHCP** — 2026-12-07 02:15: a media canción se cortó la sesión AirPlay del puente
+(«conexión cerrada» sin TEARDOWN) y el AV dejó de contestar en su IP (ni ping, ni YNC, ni RTSP :1024). Se había quedado
+con una dirección **link-local 169.254.x** (seguía anunciándose por mDNS como RX-V477). No lo provocó ningún comando:
+hasta ese momento solo se le habían mandado consultas YNC `GET`. Por eso el puente y `ahora_despertar.py` ya no
+dependen de una IP fija: la buscan por mDNS (anuncio `_raop._tcp`, puerto 1024, `am=RX-V477`; el puente se anuncia
+con el mismo TXT pero en :5200) con `AHORA_AV_HOST` de respaldo, y la vuelven a buscar cuando la conexión falla.
+Ojo: la PC 1 no tiene ruta a 169.254.0.0/16, así que una IP link-local tampoco sirve desde aquí.
+**Recomendación**: reserva DHCP para la MAC del AV en el router (o IP fija en el AV: Setup → Network → IP Address).
+
+**Lo que se comprobó** — 2026-12-07 (solo lecturas):
+- Yamaha: `System/Misc/Network/Network_Standby` = **On** (con eso contesta YNC en standby; no se probó apagándolo).
+  `Sound_Video/HDMI/Standby_Through_Info` = On: en standby pasa el HDMI de la sala a la TV.
+- Cableado: PC de la sala → HDMI → Yamaha → HDMI → TV (el EDID que ve la sala dice «LG TV»: el AV repite el de la
+  TV). No se averiguó a qué entrada HDMI del AV va la sala. Entrada actual del AV: **AirPlay** (con el puente, el
+  propio Yamaha se pasa a AirPlay al recibir audio). `Assign/Video_Out` de AirPlay = Off. Las entradas **no se
+  cambian** automáticamente: para la ruta por la sala (shairport/Bluetooth) el AV debe estar en la entrada HDMI de la
+  PC; para el puente, el Yamaha cambia solo.
+- TV LG 49UM7100 (webOS): API en TCP 3000/3001; contesta en dos IPs con la misma MAC de Wi-Fi (LG Innotek). El
+  anuncio AirPlay trae además la MAC de cable. Se mandan paquetes mágicos a las dos (a un equipo encendido no le
+  hacen nada).
+- PC de la sala (Mint 22.3): cable `enp1s0` (r8169) + Wi-Fi USB. `/sys/class/net/enp1s0/device/power/wakeup` =
+  **disabled**; NetworkManager: `802-3-ethernet.wake-on-lan` = `default` (el driver lo deja apagado). `nmcli general
+  permissions`: modificar conexiones pide autenticación (`auth`), así que no se pudo activar sin sudo. Suspensión:
+  `s2idle`. `ethtool` sin root no muestra «Wake-on».
+- Los paquetes mágicos van al broadcast de la LAN (no a 255.255.255.255: la PC 1 tiene varias interfaces).
+- shairport-sync: el programa de `-B` / `run_this_before_play_begins` hereda su stdout, que aquí **es la tubería de
+  audio hacia la sala**: escribir ahí metería ruido en el audio. El script redirige su salida al stderr (journal).
+- Ruta (b) con la sala dormida: el `ssh` de la tubería falla, shairport muere al escribir audio y systemd lo
+  reinicia; el primer intento despierta todo pero se corta. Hay que volver a elegir la bocina a los ~20–30 s.
+
+---
+
 ## SharePlay
 
 **Cuándo lo ofrece el iPhone (Apple Music)** — 2026-12-06/07

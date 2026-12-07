@@ -40,6 +40,8 @@ Mapa completo (máquinas, servicios, puertos y flujos de audio, metadata y contr
 | `web/index.html` | la pantalla (orbes WebGL, letra con relleno por palabra, «• • •» en silencios) |
 | `ahora-suena.service` | servicio de usuario del servidor |
 | `ahora-airplay-sala.service` + `shairport-sync.conf` | receptor AirPlay que manda el audio a la sala por SSH (stdout fijo en S16_LE 44.1 kHz) |
+| `ahora_despertar.py` | encendido automático: despierta la TV, el AV y la PC de la sala al elegir la bocina |
+| `tests/` | pruebas con mocks (`python3 -m unittest discover -s tests -v`) |
 | `ahora-sala-tunnel.service` | túnel SSH: la sala ve la pantalla en su :8780; la PC ve el Bluetooth de la sala en su :8790 |
 | `sala/ahora-bt` (+ `.service`) | bocina Bluetooth: agente de emparejamiento y metadata AVRCP |
 | `sala/ahora-sala-play` | reproductor del audio que llega por SSH (búfer anti-cortes + pacat) |
@@ -62,6 +64,59 @@ Sala (Linux con PipeWire y BlueZ): copiar `sala/ahora-*` a `~/.local/bin/`, `aho
 
 Emparejar el iPhone: `ahora-bt pair 300` en la sala → en el iPhone, Ajustes → Bluetooth → «Sala TV».
 
+## Encendido automático
+
+Al elegir en el iPhone la bocina de la sala se encienden solos la TV LG, el receptor Yamaha y la PC de la sala
+(`ahora_despertar.py`, solo biblioteca estándar). Disparos:
+
+- **«Sala (Yamaha)»** (puente): al abrir el iPhone la conexión RTSP, en un hilo aparte (no detiene el relé ni
+  afecta SharePlay). Si el Yamaha no acepta la conexión TCP (apagado), el puente lo enciende por YNC y reintenta
+  cada segundo hasta `AHORA_AV_ESPERA` (20 s) antes de rendirse.
+- **«Routel Desktop» / AirPlay 1** (shairport-sync): `-B` en los servicios (= `run_this_before_play_begins`, sin
+  esperar). Su salida va al journal, nunca a la tubería de audio.
+
+Primero comprueba qué ya está encendido y solo despierta lo apagado:
+
+| Equipo | ¿Encendido? | Cómo se enciende |
+|---|---|---|
+| TV LG (webOS) | puerto TCP 3000 abierto | paquete mágico (WoL) a `AHORA_TV_MAC` (Wi-Fi y cable; «Encender por red» en la TV) |
+| PC de la sala | puerto TCP 22 abierto | paquete mágico a `AHORA_SALA_MAC` (la tarjeta de **cable**) |
+| Yamaha | YNC `Basic_Status` → `Power` | `PUT Power On` solo si dice `Standby` (requiere «Network Standby» en el AV) |
+
+La IP del Yamaha no se fija: se busca por mDNS (su anuncio AirPlay) con `AHORA_AV_HOST` de respaldo, y se vuelve a
+buscar si la conexión falla (el AV puede perder el DHCP; mejor una reserva DHCP en el router).
+Paquetes mágicos: 6 × FF + 16 × MAC, UDP al broadcast de la LAN (`AHORA_WOL_BROADCAST`), puerto 9, 3 veces.
+Antirrebote: no se repite antes de `AHORA_DESPERTAR_PAUSA` (120 s), compartido entre procesos
+(`$XDG_RUNTIME_DIR/ahora-despertar.json` con candado). `AHORA_DESPERTAR=0` lo apaga. Tras despertar algo, anota
+en el journal cuánto tardó cada equipo en contestar (hasta 90 s). **Las entradas no se tocan** (ver HALLAZGOS).
+
+A mano:
+
+```sh
+./ahora_despertar.py --solo-comprobar   # qué está encendido; no manda nada
+./ahora_despertar.py                    # despierta lo apagado (con antirrebote); --forzar lo ignora
+journalctl --user -u ahora-av-bridge -u ahora-airplay-sala | grep despertar
+```
+
+Lo que hay que preparar una vez:
+
+1. **PC de la sala**: activar Wake-on-LAN en la BIOS (suele llamarse «Wake on LAN», «Power On By PCI-E» o
+   «Resume by LAN»; desactivar «ErP/EuP»). Luego en la sala, para que la tarjeta lo deje activado (persiste):
+   ```sh
+   sudo nmcli connection modify "Conexión cableada 1" 802-3-ethernet.wake-on-lan magic
+   sudo nmcli connection up "Conexión cableada 1"
+   sudo ethtool enp1s0 | grep Wake-on     # debe decir «Wake-on: g»
+   ```
+   (sin NetworkManager: `sudo ethtool -s enp1s0 wol g`, que no persiste tras reiniciar). Desde suspensión
+   (`s2idle`) y desde apagado (si la BIOS lo permite) despierta igual. Por Wi-Fi no despierta.
+2. **TV LG**: Ajustes → General → Dispositivos → «Encender por Wi-Fi/LAN» (o «Mobile TV On») activado.
+3. **Yamaha**: Setup → Network → «Network Standby» en On (sin eso, apagado no contesta YNC ni AirPlay).
+
+Prueba de punta a punta: apagar la TV y el AV con sus controles y suspender la sala; esperar 2 min (antirrebote);
+elegir «Sala (Yamaha)» en el iPhone. Por la ruta de shairport («Routel Desktop»), si la sala estaba dormida la
+tubería SSH de audio falla y el servicio se reinicia: el primer intento despierta todo pero puede cortarse; a los
+~20–30 s se vuelve a elegir la bocina.
+
 ## Ajustes
 
 Todo lo propio de cada casa va en `ahora.env` (no se sube al repo; plantilla en `ahora.env.example`):
@@ -69,6 +124,7 @@ Todo lo propio de cada casa va en `ahora.env` (no se sube al repo; plantilla en 
 - `AHORA_AIRPLAY_NAME`: nombre de la PC en AirPlay (también sale en la pantalla de espera).
 - `AHORA_SSH_CONFIG` / `AHORA_SALA_HOST`: cómo llegar a la sala por SSH (llave, sin contraseña).
 - `AHORA_STOREFRONT` (us): tienda de Apple Music para buscar.
+- `AHORA_TV_HOST` / `AHORA_TV_MAC`, `AHORA_SALA_IP` / `AHORA_SALA_MAC`, `AHORA_WOL_BROADCAST`: encendido automático.
 - `AHORA_OFFSET` (AirPlay, -0.5 s) y `AHORA_OFFSET_BT` (Bluetooth, -0.2 s): desfase de la letra.
 - Sala: `~/.config/ahora-sala.env` con `AHORA_MODE` / `AHORA_RATE` para la resolución (por defecto 1920x1080 a 60 Hz;
   con HDMI 1.4 el 4K solo llega a 30 Hz).

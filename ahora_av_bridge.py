@@ -22,7 +22,15 @@ import struct
 import subprocess
 import time
 
-AV_HOST = os.environ["AHORA_AV_HOST"]          # IP del Yamaha (en ahora.env)
+try:                    # encendido automático de la sala (TV, AV, PC); si falta o falla, el relé sigue igual
+    import ahora_despertar
+except Exception as e:  # pragma: no cover
+    ahora_despertar = None
+    print("sin ahora_despertar:", e, flush=True)
+
+# IP del Yamaha de respaldo (ahora.env). La de verdad se busca por mDNS (su anuncio AirPlay): el AV puede perder el
+# DHCP y cambiar de IP (169.254.x). Se vuelve a buscar cada vez que la conexión con él falla.
+AV_HOST = os.environ.get("AHORA_AV_HOST", "")
 AV_PORT = int(os.environ.get("AHORA_AV_RTSP_PORT", "1024"))
 NAME = os.environ.get("AHORA_BRIDGE_NAME", "Sala (Yamaha)")
 RTSP_PORT = int(os.environ.get("AHORA_BRIDGE_PORT", "5200"))
@@ -33,6 +41,8 @@ SR = 44100
 TXT_FALLBACK = ["txtvers=1", "ch=2", "cn=0,1", "da=true", "et=0,4", "ft=0x44F0A00", "md=0,2", "pw=false",
                 "sv=false", "sr=44100", "ss=16", "tp=UDP", "vn=65537", "vs=141.9", "am=RX-V477", "fv=s9575.1028.0"]
 VERBOSE = os.environ.get("AHORA_BRIDGE_VERBOSE", "") == "1"
+# si el Yamaha no acepta la conexión (apagado): se enciende por YNC y se reintenta hasta estos segundos
+AV_ESPERA = float(os.environ.get("AHORA_AV_ESPERA", "20"))
 
 
 def log(*a):
@@ -208,11 +218,69 @@ def get_port(transport, key):
     return int(m.group(1)) if m else None
 
 
+def despertar(origen):
+    try:
+        if ahora_despertar:
+            ahora_despertar.despertar_en_segundo_plano(origen)
+    except Exception as e:
+        log("despertar falló (el relé sigue):", e)
+
+
+def av_host(refrescar=False):
+    """IP actual del Yamaha (mDNS en caché; `refrescar` la vuelve a buscar). Nunca lanza."""
+    try:
+        if ahora_despertar:
+            return ahora_despertar.av_host(refrescar, ttl=float("inf")) or AV_HOST
+    except Exception as e:
+        log("no se pudo buscar el AV por mDNS:", e)
+    return AV_HOST
+
+
+def av_encender():
+    """En un hilo del executor: Power On por YNC si el AV está en Standby. Nunca lanza."""
+    try:
+        return ahora_despertar.av_encender("puente: el Yamaha no aceptó la conexión") if ahora_despertar else None
+    except Exception as e:
+        log("no se pudo encender el AV:", e)
+        return None
+
+
+async def conectar_av(loop, abrir=None):
+    """Conexión RTSP con el Yamaha → (reader, writer, ip). Si no la acepta: vuelve a buscar su IP por mDNS (pudo
+    cambiar), lo enciende por YNC (solo si está en Standby) y reintenta cada segundo hasta AV_ESPERA (cada 5 intentos
+    vuelve a buscar la IP); si no, se rinde con la última excepción."""
+    abrir = abrir or (lambda h: asyncio.open_connection(h, AV_PORT))
+    host = await loop.run_in_executor(None, av_host)
+    try:
+        return (*await asyncio.wait_for(abrir(host), 5), host)
+    except Exception as e:
+        primero = e
+    log(f"el Yamaha ({host}) no acepta la conexión ({primero!r}); lo busco, intento encenderlo y reintento "
+        f"{AV_ESPERA:.0f} s")
+    host = await loop.run_in_executor(None, av_host, True)
+    await loop.run_in_executor(None, av_encender)
+    fin, ultimo, n = time.monotonic() + AV_ESPERA, primero, 0
+    while time.monotonic() < fin:
+        await asyncio.sleep(1)
+        n += 1
+        if n % 5 == 0:
+            host = await loop.run_in_executor(None, av_host, True)
+        try:
+            r, w = await asyncio.wait_for(abrir(host), min(5, max(0.5, fin - time.monotonic())))
+            log(f"el Yamaha ({host}) ya acepta la conexión")
+            return r, w, host
+        except Exception as e:
+            ultimo = e
+    raise ultimo
+
+
 async def handle(r_ip, w_ip):
     iphone_ip = w_ip.get_extra_info("peername")[0]
     loop = asyncio.get_running_loop()
+    # elegir la bocina = abrir esta conexión: despertar TV, AV y PC de la sala en otro hilo (no detiene el relé)
+    despertar("puente")
     try:
-        r_av, w_av = await asyncio.wait_for(asyncio.open_connection(AV_HOST, AV_PORT), 5)
+        r_av, w_av, av_ip = await conectar_av(loop)
     except Exception as e:
         log("no se pudo conectar al Yamaha:", e)
         w_ip.close()
@@ -234,7 +302,7 @@ async def handle(r_ip, w_ip):
                 for ch in ("server", "control", "timing"):
                     if ch not in relays:
                         _, proto = await loop.create_datagram_endpoint(
-                            lambda ch=ch: UdpRelay(ch, iphone_ip, AV_HOST, on_sync if ch == "control" else None),
+                            lambda ch=ch: UdpRelay(ch, iphone_ip, av_ip, on_sync if ch == "control" else None),
                             local_addr=("0.0.0.0", 0))
                         relays[ch] = proto
                 for ch in ("control", "timing"):
@@ -311,12 +379,14 @@ def own_mac():
 
 
 def yamaha_txt():
+    """TXT del anuncio AirPlay del Yamaha (y de paso fija su IP actual por mDNS)."""
     try:
-        out = subprocess.run(["avahi-browse", "-rtp", "_raop._tcp"], capture_output=True, text=True, timeout=8).stdout
-        for ln in out.splitlines():
-            f = ln.split(";")
-            if ln.startswith("=") and len(f) > 9 and f[2] == "IPv4" and f[7] == AV_HOST:
-                return re.findall(r'"([^"]*)"', f[9])
+        if ahora_despertar:
+            anuncios = ahora_despertar.raop_mdns()
+            ip = ahora_despertar.av_host(anuncios=anuncios, ttl=float("inf"))
+            for a in anuncios:
+                if a["ip"] == ip and a["puerto"] == AV_PORT:
+                    return a["txt_lista"]
     except Exception:
         pass
     return TXT_FALLBACK
@@ -328,7 +398,7 @@ async def main():
     mac = os.environ.get("AHORA_BRIDGE_MAC") or own_mac()
     txt = yamaha_txt()
     pub = subprocess.Popen(["avahi-publish-service", f"{mac}@{NAME}", "_raop._tcp", str(RTSP_PORT), *txt])
-    log(f"puente «{NAME}» en :{RTSP_PORT} → Yamaha {AV_HOST}:{AV_PORT}; estado en 127.0.0.1:{HTTP_PORT}/status")
+    log(f"puente «{NAME}» en :{RTSP_PORT} → Yamaha {av_host()}:{AV_PORT}; estado en 127.0.0.1:{HTTP_PORT}/status")
     stop = asyncio.Event()
     for s in (signal.SIGINT, signal.SIGTERM):
         asyncio.get_running_loop().add_signal_handler(s, stop.set)

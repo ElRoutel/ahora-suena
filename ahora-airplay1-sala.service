@@ -5,10 +5,12 @@ After=network-online.target pipewire.service
 Conflicts=shairport-sync.service ahora-airplay-sala.service
 
 [Service]
+# -B (= run_this_before_play_begins): al empezar a sonar despierta la TV, el AV y la PC de la sala
+# (ahora_despertar.py; sin esperar, con antirrebote; su salida va al journal, no a la tubería de audio).
 # shairport-sync compilado sin AirPlay 2 (ver README: ~/.local/opt/shairport-classic). Igual que ahora-airplay-sala:
 # audio s16le 44.1 kHz por stdout -> SSH -> ahora-sala-play; metadata y posición por MPRIS.
 EnvironmentFile=%h/Projects/ahora-suena/ahora.env
-ExecStart=/bin/sh -c 'exec %h/.local/opt/shairport-classic/bin/shairport-sync -c %h/Projects/ahora-suena/shairport-sync.conf -a "$$AHORA_AIRPLAY1_NAME" -o stdout -M -g | /usr/bin/ssh -F "$$AHORA_SSH_CONFIG" -o BatchMode=yes -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "$$AHORA_SALA_HOST" .local/bin/ahora-sala-play'
+ExecStart=/bin/sh -c 'exec %h/.local/opt/shairport-classic/bin/shairport-sync -c %h/Projects/ahora-suena/shairport-sync.conf -a "$$AHORA_AIRPLAY1_NAME" -B "%h/Projects/ahora-suena/ahora_despertar.py --origen airplay1" -o stdout -M -g | /usr/bin/ssh -F "$$AHORA_SSH_CONFIG" -o BatchMode=yes -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "$$AHORA_SALA_HOST" .local/bin/ahora-sala-play'
 Restart=always
 RestartSec=3
 
