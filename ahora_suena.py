@@ -128,11 +128,41 @@ class State:
                 "lyrics_ready": "lyrics" in ex,
                 "lyrics_v": ex.get("lyrics_v", 0),
                 "airplay_name": AIRPLAY_NAME,
+                "av_volume": AVV.get() if AV_URL else None,
                 "server_time": time.time(),
             }
 
 
 S = State()
+
+
+class AvVolume:
+    """Volumen del receptor Yamaha (API YNC, solo red local): cada 1 s mientras suena algo, cada 10 s si no."""
+    _RE = re.compile(r"<Power>(\w+)</Power>.*?<Volume><Lvl><Val>(-?\d+)</Val><Exp>(\d)</Exp>.*?<Mute>(\w+)</Mute>", re.S)
+
+    def __init__(self):
+        self.val, self.at = None, 0.0
+
+    def get(self):
+        return self.val if time.time() - self.at < 6 else None
+
+    def poll(self):
+        body = b'<YAMAHA_AV cmd="GET"><Main_Zone><Basic_Status>GetParam</Basic_Status></Main_Zone></YAMAHA_AV>'
+        while True:
+            try:
+                req = urllib.request.Request(AV_URL, data=body, headers={"Content-Type": "text/xml"})
+                x = urllib.request.urlopen(req, timeout=1.5).read().decode("utf-8", "replace")
+                m = self._RE.search(x)
+                if m:
+                    on = m.group(1) == "On"
+                    self.val = {"db": int(m.group(2)) / 10 ** int(m.group(3)), "mute": m.group(4) != "Off"} if on else None
+                    self.at = time.time()
+            except Exception:
+                pass
+            time.sleep(1 if S.active else 10)
+
+
+AVV = AvVolume()
 
 
 # ---------------- MPRIS de shairport-sync ----------------
@@ -628,6 +658,8 @@ def main():
     threading.Thread(target=enrich_worker, daemon=True).start()
     threading.Thread(target=poll_mpris, daemon=True).start()
     threading.Thread(target=lyrics_watch, daemon=True).start()
+    if AV_URL:
+        threading.Thread(target=AVV.poll, daemon=True).start()
     srv = ThreadingHTTPServer((HOST, PORT), H)
     log(f"ahora-suena en http://{HOST}:{PORT}/  (desfase {OFFSET:+.2f} s)")
     srv.serve_forever()

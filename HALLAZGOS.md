@@ -147,6 +147,12 @@ de portada en cada monitor.
 
 ## PC de la sala / TV
 
+- **Ventanas acumuladas del kiosco** — 2026-12-07: matar Brave a la fuerza para recargar la TV hacía que al reabrir
+  restaurara la sesión anterior; se juntaron 13+ ventanas «Ahora suena» y la del frente quedó en blanco. El script del
+  kiosco ahora borra las sesiones del perfil y marca `exit_type: Normal` antes de cada arranque. Ojo: un script de `sh`
+  que ya corre no relee los cambios; hay que matar el bucle y relanzarlo (`setsid nohup … &` con `DISPLAY=:0`).
+- **Volumen del Yamaha**: API YNC `Main_Zone/Basic_Status` → `<Volume><Lvl><Val>-370</Val><Exp>1</Exp>` (= −37.0 dB)
+  y `<Mute>`; RX-V477 de −80 a +16.5 dB. Se consulta cada 1 s mientras suena (10 s si no) y se muestra abajo a la izquierda.
 - **4K a 60 Hz imposible**: la tarjeta madre de la sala solo tiene HDMI 1.4 (4K máx. 30 Hz) y el AV también se queda en
   4K30. Se usa 1080p60. Para 4K60 haría falta una tarjeta de video con HDMI 2.0 conectada directo a la TV.
 - **Cambiar la resolución con audio sonando** dejó trabado PipeWire en la sala (la salida HDMI en RUNNING pero sin

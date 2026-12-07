@@ -98,6 +98,17 @@
     font-variant-numeric: tabular-nums; }
   .offline { position: fixed; left: calc(var(--u) * 3); bottom: calc(var(--u) * 2.4); font-size: calc(var(--u) * 1.5); color: #fca5a5; display: none; }
   body.lost .offline { display: block; }
+  /* volumen del receptor (abajo a la izquierda, a juego con el reloj); se ilumina un momento al cambiar */
+  .vol { position: fixed; left: calc(var(--u) * 3); bottom: calc(var(--u) * 2.4); display: flex; align-items: center;
+    gap: calc(var(--u) * .7); font-size: calc(var(--u) * 1.5); color: var(--faint); font-variant-numeric: tabular-nums;
+    transition: color .6s, opacity .6s; opacity: 0; }
+  .vol.on { opacity: 1; }
+  .vol.bump { color: #fff; transition: color .1s; }
+  .vol svg { width: calc(var(--u) * 1.6); height: calc(var(--u) * 1.6); fill: currentColor; }
+  .vol .bar { width: calc(var(--u) * 7); height: calc(var(--u) * .35); border-radius: 99px; background: rgba(255,255,255,.18); overflow: hidden; }
+  .vol .bar i { display: block; height: 100%; background: currentColor; border-radius: 99px; transition: width .3s; }
+  .vol.mute .bar i { width: 0 !important; }
+  body.lost .vol { display: none; }
 </style>
 </head>
 <body class="off">
@@ -131,6 +142,7 @@
 </div>
 <div class="offline">sin conexión con la PC</div>
 <div class="clock"></div>
+<div class="vol"><svg viewBox="0 0 24 24"><path class="spk" d="M3 9v6h4l5 4V5L7 9H3z"/><path class="w" d="M15.5 8.5a5 5 0 0 1 0 7l-1.1-1.1a3.4 3.4 0 0 0 0-4.8z"/><path class="w2" d="M18 6a8.5 8.5 0 0 1 0 12l-1.1-1.1a7 7 0 0 0 0-9.8z"/><path class="x" d="M15 9.4l1.1-1.1 2.4 2.4 2.4-2.4 1.1 1.1-2.4 2.4 2.4 2.4-1.1 1.1-2.4-2.4-2.4 2.4-1.1-1.1 2.4-2.4z"/></svg><div class="bar"><i></i></div><span class="db"></span></div>
 
 <script>
 (() => {
@@ -330,6 +342,26 @@
     }
   }
 
+  // ---------- volumen del receptor ----------
+  let volKey = null, volBumpT = 0;
+  function setVolume(v) {
+    const el = $(".vol");
+    el.classList.toggle("on", !!v);
+    if (!v) { volKey = null; return; }
+    const key = v.db + "|" + v.mute;
+    if (key === volKey) return;
+    if (volKey !== null) { el.classList.add("bump"); clearTimeout(volBumpT); volBumpT = setTimeout(() => el.classList.remove("bump"), 1800); }
+    volKey = key;
+    el.classList.toggle("mute", !!v.mute);
+    // RX-V477: -80 dB a +16.5 dB
+    $(".vol .bar i").style.width = Math.max(0, Math.min(100, (v.db + 80) / 96.5 * 100)) + "%";
+    $(".vol .db").textContent = v.mute ? "Silencio" : (v.db > 0 ? "+" : v.db < 0 ? "−" : "") + Math.abs(v.db).toFixed(1) + " dB";
+    const lvl = (v.db + 80) / 96.5;
+    $(".vol .w").style.display = v.mute ? "none" : "";
+    $(".vol .w2").style.display = v.mute || lvl < .45 ? "none" : "";
+    $(".vol .x").style.display = v.mute ? "" : "none";
+  }
+
   // ---------- estado ----------
   async function poll() {
     const r = await get("/status");
@@ -340,6 +372,7 @@
     if (r.airplay_name) $(".idle .how").innerHTML = `En el iPhone: Centro de Control → AirPlay → <b></b> (o por Bluetooth)`,
       $(".idle .how b").textContent = r.airplay_name;
     document.body.classList.toggle("paused", !!r.paused);
+    setVolume(r.av_volume);
     if (!r.active) return;
     if (curId !== r.id) {
       curId = r.id; coverTry = 0; coverSrc = r.cover_src; lyrV = r.lyrics_v;
