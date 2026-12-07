@@ -71,6 +71,8 @@
   body.fx .ln { filter: blur(calc(var(--bl, 0) * var(--u) * .2)); transition: opacity .5s ease, filter .6s ease; }
   .ln.on { opacity: 1; }
   .ln.r { margin-left: auto; text-align: right; }
+  /* dueto: como Apple (75 % en la web, 85 % en la app) las líneas no llenan la columna, así se ve de qué lado van */
+  body.duo .ln { max-width: 80%; }
   /* letra sin tiempos: completa, nítida, desplazándose despacio según el avance de la canción */
   body.plain .ln { opacity: .85; filter: none; font-size: calc(var(--u) * 3.6); padding: calc(var(--u) * 1.4) 0; }
 
@@ -359,6 +361,7 @@
     document.body.classList.toggle("no-lyr", lyr.lines.length === 0);
     document.body.classList.toggle("plain", lyr.plain);
     document.body.classList.toggle("words", lyr.words);
+    document.body.classList.toggle("duo", lyr.lines.some(l => l.r));
     list.style.transition = "none"; list.style.transform = "translateY(0)";
     requestAnimationFrame(() => { list.style.transition = ""; });
   }

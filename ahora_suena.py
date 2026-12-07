@@ -427,18 +427,33 @@ def none_fresh(path):
         return False
 
 
+def tipo_agente(agentes, a):
+    """person | group | other; si el TTML no lo declara, v1000 es group y v2000 other (convención de Apple)."""
+    t = (agentes.get(a) or {}).get("type")
+    return t or ("group" if a == "v1000" else "other" if a == "v2000" else "person")
+
+
 def lados_duo(lyr):
-    """Como Apple Music en los duetos: la voz principal (la primera persona declarada, casi siempre v1) va a la
-    izquierda y las demás personas a la derecha ("side": "r"); coros (group) y voces sueltas (other) se quedan a la
-    izquierda. Solo si de verdad canta más de una persona. Sale del TTML guardado: no pide nada a Apple."""
+    """Lados como la app de Apple Music (iPhone): se ALTERNA cada vez que cambia quien canta. La primera voz va a
+    la izquierda, salvo que sea «other» (intro, sample, tag del productor), que empieza a la derecha; los coros
+    («group», cantan todos) van a la izquierda y no cuentan para alternar. Con 3+ cantantes no hay «principal
+    fijo»: cada cambio de voz cambia de lado. Solo si cantan al menos dos voces que no sean coro. El coro de
+    fondo (x-bg) va dentro de su línea y la sigue. Sale del TTML guardado: no pide nada a Apple."""
     agentes = lyr.get("agents") or {}
-    personas = [a for a, v in agentes.items() if (v or {}).get("type") == "person"]
-    cantan = {l.get("agent") for l in lyr["apple"]} & set(personas)
-    if len(cantan) < 2:
+    voz = lambda l: l.get("agent") or "v1"                       # sin agente = v1 (como el reproductor de Apple)
+    if len({voz(l) for l in lyr["apple"] if tipo_agente(agentes, voz(l)) != "group"}) < 2:
         return lyr
-    principal = "v1" if "v1" in personas else personas[0]
+    anterior, derecha = None, False
     for l in lyr["apple"]:
-        if l.get("agent") in cantan and l.get("agent") != principal:
+        a = voz(l)
+        if tipo_agente(agentes, a) == "group":
+            continue
+        if anterior is None:
+            derecha = tipo_agente(agentes, a) == "other"
+        elif a != anterior:
+            derecha = not derecha
+        anterior = a
+        if derecha:
             l["side"] = "r"
     return lyr
 
