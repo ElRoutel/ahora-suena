@@ -89,6 +89,39 @@ RECORD del Yamaha: 4096. Fuente `avb` en ahora_suena.py (prioridad sobre el relo
 
 ---
 
+## Orbes al ritmo: ¿se puede leer el audio del puente?
+
+**No se puede descifrar: la llave va con MFi-SAP** — 2026-12-07, captura pasiva del RTSP en :5200 con `dumpcap`
+(tiene `cap_net_raw`, no hace falta root ni reiniciar el puente). En una sesión real con el Yamaha (con SharePlay):
+- `POST /auth-setup` de 33 bytes (1 byte de modo + llave pública Curve25519 del iPhone); el modo vino en `0x01`.
+- ANNOUNCE (SDP): `a=rtpmap:96 AppleLossless`, `a=fmtp:96 352 0 16 40 10 14 2 255 0 0 44100` (ALAC, 352 muestras por
+  paquete, 16 bit, estéreo, 44.1 kHz), **`a=mfiaeskey`** + `a=aesiv`, `a=min-latency`, `a=max-latency`.
+  No hay `rsaaeskey` (la que se abre con la llave RSA de AirPort Express) ni `fpaeskey` (FairPlay).
+- Los paquetes de audio (RTP pt 96) van cifrados: entropía ~7.8 bits/byte y sin la cabecera ALAC en claro (un ALAC
+  estéreo sin cifrar empieza con `0x20`). Los bytes que sobran del último bloque de 16 sí van en claro (como en RAOP).
+- Por qué no se abre: la llave AES de la sesión va envuelta con un secreto que sale del intercambio ECDH Curve25519 del
+  `auth-setup`; el puente solo ve las dos llaves públicas. Meterse en medio con llaves propias tampoco sirve: el chip
+  MFi del Yamaha firma (llave pública del servidor + la del iPhone) y el iPhone lo comprueba (protocolo STS). Es la
+  autenticación de Apple y no se intenta saltar.
+- Idea descartada por ahora: anunciar el puente solo con `et=0` (sin cifrado, que el Yamaha también acepta) para que el
+  iPhone mande el audio en claro. Arriesga el SharePlay y la compatibilidad; habría que probarlo con un segundo anuncio
+  de prueba con el usuario presente. No se hizo.
+
+**Lo que sí se puede leer: el tamaño de cada paquete** — 2026-12-07: ALAC es compresión sin pérdida con predicción
+lineal; cada paquete trae 352 muestras (8 ms) y su tamaño depende de cuántos bits cuesta el residuo: crece con el
+volumen (~1 bit por muestra y canal cada 6 dB) y sobre todo con los golpes (transitorios que la predicción no
+adivina). El cifrado (AES por bloques) conserva el tamaño. En 30 s de una canción real: 3760 paquetes, de 419 a 1233
+bytes (mediana 826), y la autocorrelación de los aumentos de tamaño marca un pulso claro a 0.479 s (125 BPM,
+coeficiente 0.55) con sus armónicos a 2 y 3 tiempos. Es una señal real del audio, a 125 valores por segundo, sin
+descifrar nada. No separa graves de agudos: es «cuánto pasa» en el audio, no el RMS exacto.
+
+**Cuánto antes llega el audio** — 2026-12-07: en los paquetes de sincronía (0xd4) la marca «la siguiente» va 1.750 s
+(77175 muestras) delante de la que suena; el último paquete de audio recibido va 1.82–1.90 s delante de lo que suena.
+O sea: cada valor de ritmo se conoce ~1.8 s antes de oírse; hay tiempo de sobra para mandarlo por el túnel y que la
+página lo aplique justo cuando suena (marca RTP del paquete − RTP que suena ahora, de la sincronía).
+
+---
+
 ## Uso de los servidores de Apple (auditoría 2026-12-07)
 
 Bien: portada y video en caché por `album_id`, álbum con TTL 7 días, TTML por `songId`; el código Python nunca manda
