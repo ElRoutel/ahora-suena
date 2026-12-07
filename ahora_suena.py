@@ -28,6 +28,7 @@ negativo = el audio llega tarde a la sala, p. ej. por el SSH), AHORA_STOREFRONT 
 (se muestra en la pantalla de espera). Los valores propios van en ahora.env (ver ahora.env.example).
 """
 import hashlib
+import html
 import importlib.util
 import json
 import os
@@ -265,6 +266,17 @@ def bridge_get():
     return "avb", meta, "Playing" if j.get("playing") else "Paused", j["pos"], j.get("duration") or 0, ""
 
 
+def desescapar(t):
+    """Entidades XML del Yamaha: a veces vienen escapadas dos veces («&amp;amp;»), así que se deshacen hasta que el
+    texto ya no cambia (máx. 3 vueltas)."""
+    for _ in range(3):
+        u = html.unescape(t)
+        if u == t:
+            break
+        t = u
+    return t
+
+
 def av_get():
     """Lo que el iPhone manda por AirPlay al Yamaha (API YNC); None si no está sonando ahí."""
     if not AV_URL or time.time() < AVC.fail_until:
@@ -279,8 +291,7 @@ def av_get():
     g = {k: (r.search(x).group(1).strip() if r.search(x) else "") for k, r in _AV_RE.items()}
     if g["Feature_Availability"] != "Ready" or g["Playback_Info"] not in ("Play", "Pause") or not g["Song"]:
         return None
-    unesc = lambda t: t.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"').replace("&apos;", "'")
-    meta = {"title": unesc(g["Song"]), "artist": unesc(g["Artist"]), "album": unesc(g["Album"])}
+    meta = {"title": desescapar(g["Song"]), "artist": desescapar(g["Artist"]), "album": desescapar(g["Album"])}
     playing = g["Playback_Info"] == "Play"
     AVC.update(track_key(meta), playing)
     return "av", meta, "Playing" if playing else "Paused", AVC.pos(), 0, ""

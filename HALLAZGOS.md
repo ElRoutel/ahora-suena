@@ -327,6 +327,10 @@ de portada en cada monitor.
   Caché y estado no se movieron (`~/.cache/maclock/applemusic`), así que no hubo que pedir nada de nuevo a Apple.
   El host de mensajería nativa se registró en la ruta nueva con `instalar.sh`; la extensión sigue cargada desde la
   ruta vieja (enlace) hasta recargarla en brave://extensions (el ID no cambia por la `key`).
+- **Títulos con «&amp;»**: la API YNC del Yamaha manda el texto escapado dos veces (`&amp;amp;`); se deshacía una
+  sola vuelta. Ahora `desescapar()` usa `html.unescape` hasta que el texto no cambia.
+- **Anuncio mDNS sin vigilancia**: si `avahi-publish-service` moría, el servicio seguía «activo» pero el iPhone ya no
+  veía «Sala (Yamaha)». El puente lo revisa cada 5 s y lo relanza.
 - **Apagar la TV** por red requiere vincular la PC con la TV LG (aviso en pantalla, una vez); el AV en Standby no la
   apaga por HDMI-CEC.
 - **Apagar la sala por SSH** pide autenticación de polkit; desde la sesión gráfica sí se puede:

@@ -44,6 +44,7 @@ AV_HOST = os.environ.get("AHORA_AV_HOST", "")
 AV_PORT = int(os.environ.get("AHORA_AV_RTSP_PORT", "1024"))
 NAME = os.environ.get("AHORA_BRIDGE_NAME", "Sala (Yamaha)")
 RTSP_PORT = int(os.environ.get("AHORA_BRIDGE_PORT", "5200"))
+ANUNCIO_REVISAR = 5.0          # cada cuántos segundos se comprueba que el anuncio mDNS siga vivo
 HTTP_PORT = int(os.environ.get("AHORA_BRIDGE_HTTP", "8791"))
 IFACE = os.environ.get("AHORA_BRIDGE_IFACE", "enp2s0")
 SR = 44100
@@ -461,7 +462,22 @@ async def main():
     hsrv = await asyncio.start_server(http, "127.0.0.1", HTTP_PORT)
     mac = os.environ.get("AHORA_BRIDGE_MAC") or own_mac()
     txt = yamaha_txt()
-    pub = subprocess.Popen(["avahi-publish-service", f"{mac}@{NAME}", "_raop._tcp", str(RTSP_PORT), *txt])
+    pub = {"p": None}
+
+    def publicar():
+        pub["p"] = subprocess.Popen(["avahi-publish-service", f"{mac}@{NAME}", "_raop._tcp", str(RTSP_PORT), *txt])
+
+    async def vigilar_anuncio():
+        """Si avahi-publish-service muere (p. ej. avahi-daemon se reinició), el iPhone deja de ver la bocina aunque
+        el servicio siga activo: se relanza en cuanto se nota."""
+        while True:
+            await asyncio.sleep(ANUNCIO_REVISAR)
+            if pub["p"].poll() is not None:
+                log(f"anuncio mDNS caído (código {pub['p'].returncode}): lo vuelvo a publicar")
+                publicar()
+
+    publicar()
+    vigia = asyncio.create_task(vigilar_anuncio())
     log(f"puente «{NAME}» en :{RTSP_PORT} → Yamaha {av_host()}:{av_port()}; estado en 127.0.0.1:{HTTP_PORT}/status")
     stop = asyncio.Event()
     for s in (signal.SIGINT, signal.SIGTERM):
@@ -469,7 +485,8 @@ async def main():
     try:
         await stop.wait()
     finally:
-        pub.terminate()
+        vigia.cancel()
+        pub["p"].terminate()
         srv.close()
         hsrv.close()
 
