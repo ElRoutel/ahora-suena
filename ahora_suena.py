@@ -4,7 +4,7 @@
 Fuente: el MPRIS de shairport-sync (org.mpris.MediaPlayer2.ShairportSync): canción, estado y posición
 reales. (La tubería de metadata se quedaba con la canción anterior y en AirPlay 2 no trae la posición.)
 
-Se completa con el catálogo de Apple Music usando lo de MacLock (~/.config/quickshell/MacLock):
+Se completa con el catálogo de Apple Music usando applemusic-puente (~/Projects/applemusic-puente, compartido con MacLock):
   applemusic-motion.py  token público del reproductor web, búsqueda, portada en alta y portada animada
   applemusic-host.py    (extensión de Brave, v1.4) letra palabra por palabra de Apple: se pide dejando
                         want/<songId> y llega como lyrics/<songId>.ttml
@@ -63,7 +63,8 @@ AIRPLAY_NAME = (os.environ.get("AHORA_PANTALLA_BOCINA") or os.environ.get("AHORA
                 or os.environ.get("AHORA_AIRPLAY_NAME", ""))
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 CACHE = os.path.expanduser("~/.cache/ahora-suena")
-MACLOCK = os.path.expanduser("~/.config/quickshell/MacLock")
+# piezas de Apple Music compartidas con MacLock (repo propio: applemusic-puente)
+APPLEMUSIC_DIR = os.path.expanduser(os.environ.get("AHORA_APPLEMUSIC_DIR", "~/Projects/applemusic-puente"))
 AM_STATE = os.path.expanduser("~/.cache/maclock/applemusic")
 os.makedirs(CACHE, exist_ok=True)
 RITMO_APAGADO = os.path.join(CACHE, "ritmo-apagado")     # existe = apagado (POST /ritmo off)
@@ -82,7 +83,7 @@ def log(*a):
 
 def load_module(name, file):
     try:
-        spec = importlib.util.spec_from_file_location(name, os.path.join(MACLOCK, file))
+        spec = importlib.util.spec_from_file_location(name, os.path.join(APPLEMUSIC_DIR, file))
         m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(m)
         return m
@@ -354,7 +355,7 @@ def save_pict(key, path):
         pass
 
 
-# ---------------- catálogo de Apple (MacLock) ----------------
+# ---------------- catálogo de Apple (applemusic-puente) ----------------
 def norm(s):
     return AM.norm(s) if AM else (s or "").lower()
 
@@ -770,7 +771,7 @@ def sala_auto_apagado():
 
 
 def main():
-    log("MacLock:", "ok" if AM and AL else "sin módulos (solo LRCLIB y portada del iPhone)")
+    log("applemusic-puente:", "ok" if AM and AL else "sin módulos (solo LRCLIB y portada del iPhone)")
     threading.Thread(target=enrich_worker, daemon=True).start()
     threading.Thread(target=poll_mpris, daemon=True).start()
     threading.Thread(target=lyrics_watch, daemon=True).start()

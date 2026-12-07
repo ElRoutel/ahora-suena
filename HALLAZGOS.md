@@ -297,6 +297,13 @@ de portada en cada monitor.
 - **Orbes al ritmo confirmados en la TV** — 2026-12-07: el usuario confirma que el pulso coincide con la música.
   CPU de la sala con música y pulso prendido: 15 % total (30 s), 37 °C; antes de optimizar eran ~40 %, así que el
   pulso no se nota en el consumo.
+- **Piezas de Apple Music separadas de MacLock** — 2026-12-07: applemusic-motion/lyrics/host y la extensión vivían
+  solo en `~/.config/quickshell/MacLock` (copia de 0-ss/MacShell sin enlace al original): actualizar MacLock las
+  habría borrado. Ahora están en `~/Projects/applemusic-puente` (historial conservado con `git filter-repo`);
+  ahora-suena las carga desde `AHORA_APPLEMUSIC_DIR` y MacLock desde `APPLEMUSIC_DIR` (mismo valor por defecto).
+  Caché y estado no se movieron (`~/.cache/maclock/applemusic`), así que no hubo que pedir nada de nuevo a Apple.
+  El host de mensajería nativa se registró en la ruta nueva con `instalar.sh`; la extensión sigue cargada desde la
+  ruta vieja (enlace) hasta recargarla en brave://extensions (el ID no cambia por la `key`).
 - **Apagar la TV** por red requiere vincular la PC con la TV LG (aviso en pantalla, una vez); el AV en Standby no la
   apaga por HDMI-CEC.
 - **Apagar la sala por SSH** pide autenticación de polkit; desde la sesión gráfica sí se puede:

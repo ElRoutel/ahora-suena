@@ -51,7 +51,7 @@ Mapa completo (máquinas, servicios, puertos y flujos de audio, metadata y contr
 
 ## Instalación
 
-PC 1 (usa los módulos de Apple Music de MacLock en `~/.config/quickshell/MacLock`):
+PC 1 (usa las piezas de Apple Music de [applemusic-puente](../applemusic-puente), compartidas con MacLock; ruta en `AHORA_APPLEMUSIC_DIR`, por defecto `~/Projects/applemusic-puente`):
 
 ```sh
 cp ahora.env.example ahora.env    # y edítalo: nombre en AirPlay, SSH a la sala, tienda, desfases
