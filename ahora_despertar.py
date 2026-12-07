@@ -308,17 +308,33 @@ def _despertar(origen, solo_comprobar, forzar, verificar):
     return est
 
 
+def reconectar_tunel():
+    """La sala acaba de contestar: reconectar ya el túnel SSH (si no, espera su reintento de hasta 10 s y el
+    kiosco no ve la página)."""
+    unidad = cfg("AHORA_TUNEL_UNIT", "ahora-sala-tunnel.service")
+    if not unidad:
+        return
+    try:
+        r = subprocess.run(["systemctl", "--user", "restart", unidad], capture_output=True, text=True, timeout=10)
+        log("túnel a la sala reconectado" if r.returncode == 0 else f"túnel: {r.stderr.strip()[:120]}")
+    except Exception as e:
+        log("túnel:", e)
+
+
 def _verificar(hecho, espera):
-    """Solo para la bitácora: cuánto tardó cada equipo en contestar (o si no despertó)."""
+    """Para la bitácora: cuánto tardó cada equipo en contestar (o si no despertó). Cuando contesta la sala,
+    reconecta el túnel para que la página aparezca cuanto antes."""
     t0, falta = time.time(), set(hecho)
     prueba = {"tv": tv_encendida, "sala": sala_encendida, "av": lambda: av_estado() == "On"}
     nombre = {"tv": "TV", "sala": "PC de la sala", "av": "AV"}
     while falta and time.time() - t0 < espera:
-        time.sleep(3)
+        time.sleep(1)
         for k in sorted(falta):
             if prueba[k]():
                 falta.discard(k)
                 log(f"{nombre[k]} encendida a los {time.time() - t0:.0f} s")
+                if k == "sala":
+                    reconectar_tunel()
     for k in sorted(falta):
         log(f"{nombre[k]}: sigue sin contestar tras {espera:.0f} s"
             + (" (¿WoL activado en la BIOS y en la tarjeta?)" if k == "sala" else ""))

@@ -181,6 +181,13 @@ de portada en cada monitor.
 
 ## PC de la sala / TV
 
+- **Encendido automático probado** — 2026-12-07: con todo apagado, al elegir «Sala (Yamaha)» el AV encendió a los 3 s
+  (la música sonó a los 7 s, con SharePlay), la TV a los 14 s y la PC de la sala a los 21 s (arranque ~27 s). BIOS
+  Biostar: «ErP Control: Disabled» + «PME Wake up from S5: Enabled». El primer intento falló porque el paquete llegó
+  12 s después de iniciar el apagado (la PC aún no estaba en S5). Se activó el inicio de sesión automático de LightDM
+  (`/etc/lightdm/lightdm.conf.d/70-ahora-autologin.conf`); `sudo` sigue con contraseña y la sala no guarda llaves SSH.
+- **Apagar la sala por SSH** pide autenticación de polkit; desde la sesión gráfica sí se puede:
+  `dbus-send --session --dest=org.gnome.SessionManager /org/gnome/SessionManager org.gnome.SessionManager.RequestShutdown`.
 - **Ventanas acumuladas del kiosco** — 2026-12-07: matar Brave a la fuerza para recargar la TV hacía que al reabrir
   restaurara la sesión anterior; se juntaron 13+ ventanas «Ahora suena» y la del frente quedó en blanco. El script del
   kiosco ahora borra las sesiones del perfil y marca `exit_type: Normal` antes de cada arranque. Ojo: un script de `sh`

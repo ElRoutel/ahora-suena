@@ -288,5 +288,21 @@ class Mdns(unittest.TestCase):
         self.assertEqual(urls, ["http://10.0.0.2/YamahaRemoteControl/ctrl", "http://10.0.0.4/YamahaRemoteControl/ctrl"])
 
 
+class TunelAlDespertar(unittest.TestCase):
+    def test_reconecta_tunel_cuando_contesta_la_sala(self):
+        llamadas = []
+        fake = lambda cmd, **kw: llamadas.append(cmd) or mock.Mock(returncode=0, stderr="")
+        with mock.patch.object(D, "sala_encendida", return_value=True), \
+             mock.patch.object(D.subprocess, "run", side_effect=fake), mock.patch.object(D.time, "sleep"):
+            D._verificar({"sala"}, espera=5)
+        self.assertEqual(llamadas, [["systemctl", "--user", "restart", "ahora-sala-tunnel.service"]])
+
+    def test_no_toca_el_tunel_si_solo_despierta_la_tv(self):
+        with mock.patch.object(D, "tv_encendida", return_value=True), \
+             mock.patch.object(D.subprocess, "run") as run, mock.patch.object(D.time, "sleep"):
+            D._verificar({"tv"}, espera=5)
+        run.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
