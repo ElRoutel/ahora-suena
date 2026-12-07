@@ -232,6 +232,7 @@
   // de sonar) y se aplican a su hora con suavizado (sube en ~60 ms, baja en ~280 ms: sin parpadeo).
   // Apagado: ?ritmo=0 en la URL, o POST /ritmo «off» en el servidor (st.ritmo = null).
   const RITMO_URL_OFF = /[?&]ritmo=0/.test(location.search);
+  const RITMO_DEBUG = /[?&]ritmo=debug/.test(location.search) ? (window.__ritmo = []) : null;   // pruebas: [hora, brillo]
   const rit = { n: 0, buf: [], pidiendo: false, pedidoAt: 0, golpe: 0, nivel: 0.5, ultimo: 0 };
   const ritmoOn = () => !RITMO_URL_OFF && !!st?.ritmo && st.active && !st.paused;
   async function pedirRitmo(now) {
@@ -247,7 +248,10 @@
     if (rit.buf.length > 400) rit.buf.splice(0, rit.buf.length - 400);
   }
   // valor que suena ahora (los cuadros vienen en orden); 0 de pulso si no hay datos de este instante
+  // se lee ~60 ms adelantado: el suavizado (subida 60 ms) y los 20 fps lo atrasan ~70 ms (medido con la sombra)
+  const ANTICIPO = 60;
   function pulsoAhora(now, dt) {
+    now += ANTICIPO;
     let g = 0, l = 0.5;
     const b = rit.buf;
     // los orbes se dibujan a 20 fps y los cuadros van a ~31/s: el golpe más alto de los que pasaron desde el anterior
@@ -271,6 +275,7 @@
     // apagado o en pausa: vuelve suave a 1 (sin salto)
     gainShown = on ? pulsoAhora(now, dt) : gainShown + (1 - gainShown) * (1 - Math.exp(-dt / 0.3));
     orbs.draw(orbT, shown, gainShown);
+    if (RITMO_DEBUG) RITMO_DEBUG.push([Date.now(), +gainShown.toFixed(3)]);
   }
 
   // ---------- portada ----------

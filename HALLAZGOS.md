@@ -120,6 +120,13 @@ descifrar nada. No separa graves de agudos: es «cuánto pasa» en el audio, no 
 O sea: cada valor de ritmo se conoce ~1.8 s antes de oírse; hay tiempo de sobra para mandarlo por el túnel y que la
 página lo aplique justo cuando suena (marca RTP del paquete − RTP que suena ahora, de la sincronía).
 
+**Prueba en sombra con música real** — 2026-12-07: sin tocar el puente, `dumpcap` pasivo alimentó las mismas funciones
+del puente (`on_audio`/`on_sync`) y un proxy de vista previa sirvió la página a Chromium sin ventana (`?ritmo=debug`
+guarda el brillo de cada cuadro). Brillo de los orbes: 0.95–1.21 (mediana 1.09), ~19.4 cuadros/s, salto máximo
+entre cuadros 0.10 (sin parpadeo). Correlación brillo ↔ golpes por reloj de pared: r = 0.74 con **70 ms de atraso**
+(subida del suavizado de 60 ms + muestreo a 20 fps). Se lee el búfer 60 ms adelantado → atraso 10 ms. Esto mide la
+hora que da la sincronía RTP (la misma con la que la letra va bien); falta confirmarlo al oído en la sala.
+
 ---
 
 ## Uso de los servidores de Apple (auditoría 2026-12-07)
