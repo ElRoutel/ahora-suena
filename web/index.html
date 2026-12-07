@@ -70,6 +70,7 @@
   /* el desenfoque de las líneas lejanas es lo más caro de dibujar para el CPU de la sala: solo con ?fx=1 */
   body.fx .ln { filter: blur(calc(var(--bl, 0) * var(--u) * .2)); transition: opacity .5s ease, filter .6s ease; }
   .ln.on { opacity: 1; }
+  .ln.r { margin-left: auto; text-align: right; }
   /* letra sin tiempos: completa, nítida, desplazándose despacio según el avance de la canción */
   body.plain .ln { opacity: .85; filter: none; font-size: calc(var(--u) * 3.6); padding: calc(var(--u) * 1.4) 0; }
 
@@ -310,7 +311,7 @@
     let lines = [];
     if (r.apple && r.apple.length) {
       lyr.words = r.timing === "Word";
-      lines = r.apple.map(l => ({ t: l.t, e: l.e, text: l.text, w: lyr.words ? l.w : null, bg: l.bgText || "" }));
+      lines = r.apple.map(l => ({ t: l.t, e: l.e, text: l.text, w: lyr.words ? l.w : null, bg: l.bgText || "", r: l.side === "r" }));
     } else if (r.synced) {
       lines = r.synced.split("\n").map(l => {
         const m = l.match(/^\[(\d+):(\d+(?:\.\d+)?)\](.*)/); return m ? { t: +m[1] * 60 + +m[2], text: m[3].trim() } : null;
@@ -348,7 +349,7 @@
   function buildLyrics() {
     const list = $(".lyrlist"); list.innerHTML = ""; lyrIdx = -2;
     for (const l of lyr.lines) {
-      const d = document.createElement("div"); d.className = "ln";
+      const d = document.createElement("div"); d.className = l.r ? "ln r" : "ln";   // dueto: la otra voz, a la derecha
       if (l.dots) { d.classList.add("dots"); d.innerHTML = "<i></i><i></i><i></i>"; }
       else if (l.w && l.w.length) wordSpans(d, l.w);
       else d.textContent = l.text;

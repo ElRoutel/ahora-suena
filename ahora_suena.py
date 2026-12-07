@@ -426,6 +426,22 @@ def none_fresh(path):
         return False
 
 
+def lados_duo(lyr):
+    """Como Apple Music en los duetos: la voz principal (la primera persona declarada, casi siempre v1) va a la
+    izquierda y las demás personas a la derecha ("side": "r"); coros (group) y voces sueltas (other) se quedan a la
+    izquierda. Solo si de verdad canta más de una persona. Sale del TTML guardado: no pide nada a Apple."""
+    agentes = lyr.get("agents") or {}
+    personas = [a for a, v in agentes.items() if (v or {}).get("type") == "person"]
+    cantan = {l.get("agent") for l in lyr["apple"]} & set(personas)
+    if len(cantan) < 2:
+        return lyr
+    principal = "v1" if "v1" in personas else personas[0]
+    for l in lyr["apple"]:
+        if l.get("agent") in cantan and l.get("agent") != principal:
+            l["side"] = "r"
+    return lyr
+
+
 def apple_ttml(song_id):
     """La letra de Apple ya guardada (no pide nada); None si no está."""
     if not (AL and song_id):
@@ -437,7 +453,7 @@ def apple_ttml(song_id):
         lyr = AL.parse(ttml)
     except Exception as ex:
         log("TTML:", ex); return None
-    return lyr if lyr and lyr.get("apple") else None
+    return lados_duo(lyr) if lyr and lyr.get("apple") else None
 
 
 def get_json(url, timeout=8):

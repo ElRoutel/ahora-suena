@@ -268,6 +268,13 @@ de portada en cada monitor.
   3.6 s + loader 2.4 s + kernel 4.5 s (antes 16.5 s) + userspace 10.2 s = 20.7 s. Sesión automática a los 9.4 s del
   kernel, Brave arrancando a los 14.8 s. Una sola ventana del kiosco. El usuario lo nota "sumamente rápido".
   Deshacer: `sudo rm /etc/modprobe.d/ahora-no-amdgpu.conf && sudo update-initramfs -u`.
+- **Duetos: Apple marca quién canta cada línea** — 2026-12-07: el TTML trae `<ttm:agent type="person|group|other"
+  xml:id="v1">` (a veces con `<ttm:name>`) y cada `<p>` lleva `ttm:agent="vN"`; los coros de fondo van en spans
+  `ttm:role="x-bg"`. En la caché: 57 de 83 letras con agentes, 17 con más de una persona (hasta 6). Regla como Apple
+  Music: la voz principal (`v1`, primera persona declarada, aunque no sea la primera en cantar) a la izquierda, las
+  demás personas a la derecha; `group` (ambos) y `other` (intros, voces sueltas) a la izquierda. El parser compartido
+  con MacLock (`applemusic-lyrics.py`) ahora devuelve `agent` por línea y `agents`; `lados_duo()` en ahora_suena
+  marca `side: "r"`. Todo sale de los TTML ya guardados: ninguna petición nueva a Apple.
 - **Apagar la TV** por red requiere vincular la PC con la TV LG (aviso en pantalla, una vez); el AV en Standby no la
   apaga por HDMI-CEC.
 - **Apagar la sala por SSH** pide autenticación de polkit; desde la sesión gráfica sí se puede:
