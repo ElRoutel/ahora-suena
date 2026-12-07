@@ -46,6 +46,12 @@ en RTP, da la duración), DMAP (título/artista/álbum), FLUSH (pausa/salto) y l
 con la marca RTP que suena *ya* (descontado el búfer). Posición = (RTP sonando − inicio)/44100. `Audio-Latency` del
 RECORD del Yamaha: 4096. Fuente `avb` en ahora_suena.py (prioridad sobre el reloj estimado `av`), desfase AHORA_OFFSET_AVB.
 - Al cambiar de canción el iPhone manda 2–3 `progress` seguidos (el primero puede ser de la canción anterior); vale el último.
+- **Duración vieja al cambiar de canción** — 2026-12-07: la DMAP con el título nuevo llega ~2 s antes que su `progress`.
+  El puente reportaba la canción nueva con la duración de la anterior y la búsqueda en Apple (que puntúa por duración)
+  elegía otra versión («Callaita» → Boiler Room de 175 s, sin letra por palabra ni portada animada). Arreglo: al cambiar
+  de título el puente borra inicio/fin hasta el `progress` nuevo, y ahora_suena espera hasta 5 s la duración antes de buscar.
+- **Portada guardada en la TV**: `/cover?id=` tenía `max-age=86400` y la misma URL para la misma canción; al corregir la
+  versión, la TV seguía con la portada (y los orbes) viejos. `cover_src` y `/motion` llevan ahora el `album_id`.
 
 ---
 

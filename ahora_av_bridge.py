@@ -108,11 +108,18 @@ def on_request(method, headers, body):
             s, c, e = (int(x) for x in m.groups())
             new = C.start != s
             C.start, C.end = s, e
+            if C.frozen is not None and C.play_rtp is None:
+                C.frozen = ((c - s) & 0xFFFFFFFF) / SR    # en pausa / tras un salto: lo que dice el iPhone
             if new:
                 log(f"progress: inicio={s} actual={c} fin={e} ({((e - s) & 0xFFFFFFFF) / SR:.1f} s)")
     elif method == "SET_PARAMETER" and "dmap" in ct:
         meta = parse_dmap(body)
-        if meta.get("title") and meta != C.meta:
+        # el iPhone manda primero un «Cargando…» sin artista: no es una canción
+        if meta.get("title") and meta.get("artist") and meta != C.meta:
+            if C.meta.get("title") and (meta.get("title"), meta.get("artist")) != (C.meta.get("title"), C.meta.get("artist")):
+                # canción nueva: su `progress` llega ~2 s después; hasta entonces no hay posición ni duración
+                # (si no, se reportaría la duración de la anterior y la búsqueda en Apple elige otra versión)
+                C.start = C.end = None
             C.meta = meta
             log("pista:", meta.get("artist"), "—", meta.get("title"))
     elif method == "FLUSH":

@@ -111,8 +111,9 @@ class State:
                 "source": self.source,
                 "duration": ex.get("duration") or self.duration or 0,
                 "has_cover": bool(k) and (bool(ex.get("cover")) or os.path.exists(os.path.join(CACHE, k + ".pict"))),
-                "cover_src": "apple" if ex.get("cover") else ("iphone" if k and os.path.exists(os.path.join(CACHE, k + ".pict")) else None),
-                "motion": f"/motion?id={k}" if ex.get("video") else None,
+                # con el álbum: si la canción se corrige a otra versión cambia la URL y la TV no usa la portada guardada
+                "cover_src": f"apple-{ex.get('album_id')}" if ex.get("cover") else ("iphone" if k and os.path.exists(os.path.join(CACHE, k + ".pict")) else None),
+                "motion": f"/motion?id={k}&a={ex.get('album_id')}" if ex.get("video") else None,
                 "lyrics_ready": "lyrics" in ex,
                 "lyrics_v": ex.get("lyrics_v", 0),
                 "airplay_name": AIRPLAY_NAME,
@@ -176,8 +177,10 @@ def bridge_get():
         j = json.load(urllib.request.urlopen(BRIDGE_URL, timeout=1))
     except Exception:
         return None
-    if not j.get("connected") or j.get("pos") is None:
+    if not j.get("connected"):
         return None
+    if j.get("pos") is None:                   # canción nueva, todavía sin `progress`: posición 0, duración desconocida
+        j["pos"], j["duration"] = 0.0, 0
     meta = {"title": j.get("title", ""), "artist": j.get("artist", ""), "album": j.get("album", "")}
     if not meta["title"]:                      # sin DMAP todavía: los nombres del Yamaha
         a = av_get()
@@ -245,6 +248,7 @@ def poll_mpris():
                     if k != S.key:
                         log(f"pista ({src}):", meta["artist"], "—", meta["title"])
                         S.key, S.meta = k, meta
+                        S.duration = 0.0
                         threading.Thread(target=enrich, args=(k, dict(meta), length), daemon=True).start()
                     if src != S.source: log("fuente:", src); S.source = src
                     if 0 < length < 3600: S.duration = length
@@ -384,6 +388,14 @@ def enrich(key, meta, length):
     try:
         ex = json.load(open(p))
     except (OSError, ValueError):
+        if not length and S.source == "avb":
+            # por el puente la duración llega ~2 s después del título: con ella se elige la versión correcta
+            end = time.time() + 5
+            while time.time() < end and not length:
+                time.sleep(0.25)
+                with S.lock:
+                    if S.key != key: return
+                    length = S.duration
         ex = apple_song(meta, length) or {}
     if ex.get("song_id") and "explicit" not in ex and AM:          # cachés de antes de la etiqueta «E»
         try:
