@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ahora suena</title>
+<style>
+  @font-face { font-family: "InterQ"; src: url("/fonts/inter.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+  :root {
+    --bg: #0b0b0d; --fg: #f5f5f7; --dim: rgba(245,245,247,.68); --faint: rgba(245,245,247,.45);
+    --u: min(1vh, 0.5625vw);           /* 1/100 de la altura útil en 16:9 */
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden; cursor: none;
+    font-family: "InterQ", "Inter", "Ubuntu", "Noto Sans", system-ui, sans-serif; font-feature-settings: "cv11", "ss01"; -webkit-font-smoothing: antialiased; }
+  /* orbes con los colores de la portada (WebGL a 1/4 de resolución; la sala es una APU Kaveri: nada de blur) */
+  #orbs { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: #0b0b12; }
+  .shade { position: fixed; inset: 0; background:
+    radial-gradient(130% 100% at 30% 45%, rgba(0,0,0,.12) 0%, rgba(0,0,0,.28) 60%, rgba(0,0,0,.55) 100%); }
+  main, .idle { text-shadow: 0 1px calc(var(--u) * .6) rgba(0,0,0,.25); }
+
+  main { position: relative; height: 100%; display: grid; grid-template-columns: calc(var(--u) * 54) minmax(0, 1fr);
+    gap: calc(var(--u) * 11); align-items: center; padding: calc(var(--u) * 8) calc(var(--u) * 9) calc(var(--u) * 10) calc(var(--u) * 12); }
+  body.no-lyr main { grid-template-columns: calc(var(--u) * 62); justify-content: center; }
+  .np { display: flex; flex-direction: column; min-width: 0; }
+  .art { position: relative; width: 100%; aspect-ratio: 1; border-radius: calc(var(--u) * 1.2); overflow: hidden;
+    background: rgba(255,255,255,.06); box-shadow: 0 calc(var(--u) * 2.5) calc(var(--u) * 7) rgba(0,0,0,.45);
+    transition: transform .6s cubic-bezier(.2,.8,.2,1); }
+  body.paused .art { transform: scale(.88); }
+  .art img, .art video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+  .art img { transition: opacity .5s; }
+  .art video { opacity: 0; transition: opacity .8s; }
+  .art.motion video { opacity: 1; }
+  .title { margin: calc(var(--u) * 3.4) 0 0; font-size: calc(var(--u) * 3.6); font-weight: 650; line-height: 1.15; letter-spacing: -.012em;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .artist { margin-top: calc(var(--u) * .5); font-size: calc(var(--u) * 3); font-weight: 450; color: var(--dim);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .album { margin-top: calc(var(--u) * .4); font-size: calc(var(--u) * 2.1); color: var(--faint);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .prog { margin-top: calc(var(--u) * 3); }
+  .bar { height: calc(var(--u) * .6); border-radius: 999px; background: rgba(255,255,255,.18); overflow: hidden; position: relative; }
+  .fill { position: absolute; inset: 0 auto 0 0; width: 0; background: rgba(255,255,255,.92); border-radius: inherit; }
+  .times { display: flex; justify-content: space-between; margin-top: calc(var(--u) * 1.1); font-size: calc(var(--u) * 1.6);
+    font-weight: 500; color: var(--faint); font-variant-numeric: tabular-nums; }
+
+  /* letra: la línea actual queda a ~1/3 de la altura y la lista se desliza (solo transform/opacity) */
+  .side { position: relative; height: 100%; min-width: 0; }
+  body.no-lyr .side { display: none; }
+  .lyr { position: absolute; inset: 0; overflow: hidden;
+    -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 14%, #000 72%, transparent 100%);
+            mask-image: linear-gradient(180deg, transparent 0, #000 14%, #000 72%, transparent 100%); }
+  .lyrlist { position: absolute; left: 0; right: 0; top: 0; will-change: transform; transition: transform .75s cubic-bezier(.25,.8,.25,1); }
+  .ln { font-size: calc(var(--u) * 4.9); font-weight: 750; line-height: 1.18; letter-spacing: -.015em; padding: calc(var(--u) * 1.5) 0;
+    opacity: .26; transition: opacity .45s ease; max-width: 22ch; }
+  .ln.on { opacity: 1; }
+  .ln.gap { font-size: calc(var(--u) * 3.4); letter-spacing: .3em; }
+  /* letra sin tiempos: se muestra completa, desplazándose despacio según el avance de la canción */
+  body.plain .ln { opacity: .85; font-size: calc(var(--u) * 3.6); }
+
+  /* palabra por palabra (letra de Apple): la línea actual va a opacidad completa y cada palabra se «llena»
+     de blanco de izquierda a derecha mientras se canta (--p = 0..1) y sube un poco, como en Apple Music */
+  body.words .ln.on { opacity: 1; }
+  body.words .ln .wd { display: inline-block; white-space: nowrap; }
+  body.words .ln .w { display: inline-block; white-space: pre; color: transparent;
+    background-image: linear-gradient(90deg, #fff calc(var(--p, 0) * 125% - 25%), rgba(255,255,255,.34) calc(var(--p, 0) * 125%));
+    -webkit-background-clip: text; background-clip: text;
+    transform: translateY(calc(var(--p, 0) * var(--u) * -.45)); transition: transform .5s cubic-bezier(.2,.8,.2,1); }
+  body.words .ln:not(.on) .w { background-image: none; color: var(--fg); transform: none; }
+  .ln .bgv { display: block; font-size: .62em; font-weight: 650; opacity: .7; margin-top: calc(var(--u) * .6); }
+  body.words .ln .bgv .w { --p: 0; }
+  /* silencio instrumental: tres puntos que se encienden y «respiran» */
+  .ln.dots { display: flex; gap: calc(var(--u) * 1.6); padding: calc(var(--u) * 2.6) 0 calc(var(--u) * 2.6) calc(var(--u) * .4); }
+  .ln.dots i { width: calc(var(--u) * 1.6); height: calc(var(--u) * 1.6); border-radius: 50%; background: #fff;
+    opacity: calc(.3 + .7 * var(--d, 0)); transform: scale(calc(.8 + .3 * var(--d, 0))); }
+  .ln.dots.on { animation: breathe 2.4s ease-in-out infinite; }
+  @keyframes breathe { 50% { transform: scale(1.12); } }
+
+  .idle { position: absolute; inset: 0; display: none; place-content: center; text-align: center; gap: calc(var(--u) * 2.5); }
+  .idle h1 { margin: 0; font-size: calc(var(--u) * 7); font-weight: 800; letter-spacing: -.02em; }
+  .idle p { margin: 0; font-size: calc(var(--u) * 2.6); color: var(--dim); }
+  body.off main { display: none; }
+  body.off .idle { display: grid; }
+  .clock { position: fixed; right: calc(var(--u) * 5); bottom: calc(var(--u) * 3); font-size: calc(var(--u) * 1.8); color: var(--faint);
+    font-variant-numeric: tabular-nums; }
+  .offline { position: fixed; left: calc(var(--u) * 5); bottom: calc(var(--u) * 3); font-size: calc(var(--u) * 1.8); color: #fca5a5; display: none; }
+  body.lost .offline { display: block; }
+</style>
+</head>
+<body class="off">
+<canvas id="orbs"></canvas><div class="shade"></div>
+
+<main>
+  <section class="np">
+    <div class="art"><img alt=""><video muted loop playsinline></video></div>
+    <h1 class="title"></h1>
+    <div class="artist"></div>
+    <div class="album"></div>
+    <div class="prog">
+      <div class="bar"><div class="fill"></div></div>
+      <div class="times"><span class="pos">0:00</span><span class="dur">0:00</span></div>
+    </div>
+  </section>
+  <section class="side"><div class="lyr"><div class="lyrlist"></div></div></section>
+</main>
+
+<div class="idle">
+  <h1>Ahora suena</h1>
+  <p class="how">En el iPhone: Centro de Control → AirPlay o Bluetooth</p>
+</div>
+<div class="offline">sin conexión con la PC</div>
+<div class="clock"></div>
+
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const fmt = s => (s == null || isNaN(s)) ? "0:00" : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  const get = async path => { try { const r = await fetch(path, { cache: "no-store" }); return r.status === 200 ? await r.json() : (r.status === 202 ? { pending: true } : null); } catch (e) { return null; } };
+
+  let st = null, stAt = 0, curId = null, coverSrc = null, lyrV = 0, lyr = { id: null, lines: [], plain: false };
+
+  // ---------- orbes (port de MacLock orbs.frag a WebGL) ----------
+  const ORB_VS = "attribute vec2 p; varying vec2 v; void main(){ v = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }";
+  const ORB_FS = `precision mediump float;
+    varying vec2 v; uniform float t, aspect; uniform vec3 base, c0, c1, c2, c3, c4;
+    vec3 orb(vec3 col, vec3 c, float r, float fx, float fy, float px, float py, float ax, float ay, float cx, float cy, vec2 uv) {
+      vec2 center = vec2(aspect * (cx + ax * sin(t * fx + px)), cy + ay * cos(t * fy + py));
+      float breathe = 1.0 + 0.16 * sin(t * (fx + fy) * 0.7 + px * 1.3);
+      float d = length(uv - center) / (r * breathe);
+      return mix(col, c, exp(-d * d * 1.7) * 0.92);
+    }
+    void main() {
+      vec2 uv = vec2(v.x * aspect, 1.0 - v.y);
+      vec3 col = base;
+      col = orb(col, c0, 0.62, 0.21, 0.17, 0.0, 1.0, 0.30, 0.28, 0.30, 0.30, uv);
+      col = orb(col, c1, 0.55, 0.15, 0.23, 2.1, 0.4, 0.32, 0.30, 0.72, 0.35, uv);
+      col = orb(col, c2, 0.52, 0.27, 0.13, 4.2, 2.6, 0.28, 0.32, 0.62, 0.75, uv);
+      col = orb(col, c3, 0.50, 0.11, 0.19, 1.3, 5.0, 0.34, 0.26, 0.25, 0.72, uv);
+      col = orb(col, c4, 0.40, 0.33, 0.29, 3.7, 3.3, 0.25, 0.25, 0.50, 0.50, uv);
+      float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+      gl_FragColor = vec4(col + (n - 0.5) / 255.0, 1.0);
+    }`;
+  const SCALE = 0.25, ORB_FPS = 30;
+  const DEFAULT_PAL = { base: [0.05, 0.05, 0.09], orbs: [[.23,.29,.54],[.42,.23,.48],[.16,.42,.48],[.48,.29,.23],[.29,.23,.42]] };
+  const orbs = (() => {
+    const cv = $("#orbs"), gl = cv.getContext("webgl", { antialias: false, alpha: false, powerPreference: "low-power" });
+    if (!gl) return null;
+    const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); return o; };
+    const pr = gl.createProgram();
+    gl.attachShader(pr, sh(gl.VERTEX_SHADER, ORB_VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, ORB_FS));
+    gl.linkProgram(pr); gl.useProgram(pr);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(pr, "p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    const U = n => gl.getUniformLocation(pr, n);
+    const u = { t: U("t"), aspect: U("aspect"), base: U("base"), c: [0,1,2,3,4].map(i => U("c" + i)) };
+    const size = () => { cv.width = Math.max(64, Math.round(innerWidth * SCALE)); cv.height = Math.max(36, Math.round(innerHeight * SCALE)); gl.viewport(0, 0, cv.width, cv.height); };
+    addEventListener("resize", size); size();
+    return { draw(t, pal) {
+      gl.uniform1f(u.t, t); gl.uniform1f(u.aspect, cv.width / cv.height);
+      gl.uniform3fv(u.base, pal.base); pal.orbs.forEach((c, i) => gl.uniform3fv(u.c[i], c));
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    } };
+  })();
+
+  // paleta desde la portada: colores dominantes avivados; el más oscuro = fondo
+  const rgb2hsl = ([r, g, b]) => { const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+    if (!d) return [0, 0, l]; const s = d / (1 - Math.abs(2 * l - 1));
+    const h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return [h / 6, s, l]; };
+  const hsl2rgb = ([h, s, l]) => { const k = n => (n + h * 12) % 12, a = s * Math.min(l, 1 - l);
+    return [0, 8, 4].map(n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))); };
+  function paletteFrom(img) {
+    try {
+      const c = document.createElement("canvas"); c.width = c.height = 48;
+      const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(img, 0, 0, 48, 48);
+      const d = x.getImageData(0, 0, 48, 48).data, bins = {};
+      for (let i = 0; i < d.length; i += 4) {
+        const k = (d[i] / 43 | 0) * 36 + (d[i + 1] / 43 | 0) * 6 + (d[i + 2] / 43 | 0);
+        const b = bins[k] || (bins[k] = { n: 0, r: 0, g: 0, b: 0 });
+        b.n++; b.r += d[i]; b.g += d[i + 1]; b.b += d[i + 2];
+      }
+      const cols = Object.values(bins).map(b => ({ n: b.n, c: [b.r / b.n / 255, b.g / b.n / 255, b.b / b.n / 255] }))
+        .sort((a, b) => b.n - a.n).slice(0, 8).map(o => ({ ...o, h: rgb2hsl(o.c) }));
+      const dark = cols.reduce((a, b) => b.h[2] < a.h[2] ? b : a);
+      const base = hsl2rgb([dark.h[0], Math.min(.55, dark.h[1]), .07]);
+      const vivid = cols.slice().sort((a, b) => b.n * (.35 + b.h[1]) - a.n * (.35 + a.h[1]));
+      return { base, orbs: [0, 1, 2, 3, 4].map(i => { const [h, s, l] = vivid[i % vivid.length].h;
+        return hsl2rgb([h, Math.min(1, s * 1.25 + .08), Math.max(.28, Math.min(.52, l * 1.05 + .04))]); }) };
+    } catch (e) { return DEFAULT_PAL; }
+  }
+  let target = DEFAULT_PAL, shown = JSON.parse(JSON.stringify(DEFAULT_PAL));
+  const lerp = (a, b, k) => a.map((x, i) => x + (b[i] - x) * k);
+  let orbT = 0, orbLast = 0;
+  function drawOrbs(now) {
+    if (!orbs || now - orbLast < 1000 / ORB_FPS - 2) return;
+    const dt = Math.min(0.1, (now - orbLast) / 1000); orbLast = now; orbT += dt;
+    const k = 1 - Math.exp(-dt / 0.6), tp = st?.active ? target : DEFAULT_PAL;
+    shown = { base: lerp(shown.base, tp.base, k), orbs: shown.orbs.map((o, i) => lerp(o, tp.orbs[i], k)) };
+    orbs.draw(orbT, shown);
+  }
+
+  // ---------- portada ----------
+  let coverTry = 0;
+  function loadCover(id) {
+    const img = $(".art img");
+    img.onload = () => { target = paletteFrom(img); };
+    img.onerror = () => { if (curId === id && coverTry++ < 10) setTimeout(() => loadCover(id), 1500); };
+    img.src = "/cover?id=" + id + "&s=" + (coverSrc || "") + "&t=" + coverTry;
+  }
+  function setMotion(url) {
+    const art = $(".art"), v = $(".art video");
+    if (!url) { art.classList.remove("motion"); v.removeAttribute("src"); v.load(); return; }
+    if (v.dataset.src === url) return;
+    v.dataset.src = url; v.src = url;
+    v.oncanplay = () => { art.classList.add("motion"); v.play().catch(() => {}); };
+  }
+
+  // ---------- letra ----------
+  // lyr.lines: [{t, e, text, w: [{t, e, s}], bg, dots}] — w solo si es palabra por palabra (Apple «Word»)
+  const GAP = 4.5;                                          // s sin letra a partir de los que salen «• • •»
+  async function loadLyrics(id) {
+    lyr = { id, lines: [], plain: false, words: false };
+    buildLyrics();
+    let r = null;
+    for (let i = 0; i < 40 && curId === id; i++) {           // el servidor la busca en segundo plano
+      r = await get("/lyrics?id=" + id);
+      if (r && !r.pending) break;
+      await new Promise(ok => setTimeout(ok, 1000));
+    }
+    if (curId !== id || !r || r.pending) return;
+    let lines = [];
+    if (r.apple && r.apple.length) {
+      lyr.words = r.timing === "Word";
+      lines = r.apple.map(l => ({ t: l.t, e: l.e, text: l.text, w: lyr.words ? l.w : null, bg: l.bgText || "" }));
+    } else if (r.synced) {
+      lines = r.synced.split("\n").map(l => {
+        const m = l.match(/^\[(\d+):(\d+(?:\.\d+)?)\](.*)/); return m ? { t: +m[1] * 60 + +m[2], text: m[3].trim() } : null;
+      }).filter(Boolean);
+      lines.forEach((l, i) => { l.e = lines[i + 1] ? lines[i + 1].t : l.t + 5; });
+      lines = lines.filter(l => l.text);
+    } else if (r.plain) {
+      lyr.plain = true;
+      lines = r.plain.split("\n").filter(s => s.trim()).map(s => ({ t: null, text: s }));
+    }
+    if (!lyr.plain && lines.length) {                       // silencios largos (intro e instrumentales) → «• • •»
+      const out = [];
+      if (lines[0].t > GAP) out.push({ t: 0, e: lines[0].t - 0.3, dots: true });
+      lines.forEach((l, i) => {
+        out.push(l);
+        const nx = lines[i + 1];
+        if (nx && nx.t - (l.e || l.t) > GAP) out.push({ t: l.e, e: nx.t - 0.3, dots: true });
+      });
+      lines = out;
+    }
+    lyr.lines = lines;
+    buildLyrics();
+  }
+  // Apple manda sílabas («despe» + «luquen»): las de una misma palabra van juntas en un .wd que no se parte
+  function wordSpans(parent, words) {
+    let wd = null;
+    for (const w of words) {
+      if (!wd) { wd = document.createElement("span"); wd.className = "wd"; parent.appendChild(wd); }
+      const s = document.createElement("span"); s.className = "w";
+      const txt = w.s.replace(/\s+$/, ""); s.textContent = txt; wd.appendChild(s);
+      if (txt !== w.s) { parent.appendChild(document.createTextNode(" ")); wd = null; }
+    }
+  }
+  let lyrIdx = -2;
+  function buildLyrics() {
+    const list = $(".lyrlist"); list.innerHTML = ""; lyrIdx = -2;
+    for (const l of lyr.lines) {
+      const d = document.createElement("div"); d.className = "ln";
+      if (l.dots) { d.classList.add("dots"); d.innerHTML = "<i></i><i></i><i></i>"; }
+      else if (l.w && l.w.length) wordSpans(d, l.w);
+      else d.textContent = l.text;
+      if (l.bg) { const b = document.createElement("span"); b.className = "bgv"; b.textContent = l.bg; d.appendChild(b); }
+      list.appendChild(d);
+    }
+    document.body.classList.toggle("no-lyr", lyr.lines.length === 0);
+    document.body.classList.toggle("plain", lyr.plain);
+    document.body.classList.toggle("words", lyr.words);
+    list.style.transition = "none"; list.style.transform = "translateY(0)";
+    requestAnimationFrame(() => { list.style.transition = ""; });
+  }
+  function scrollLyrics(i) {
+    if (i === lyrIdx) return;
+    const list = $(".lyrlist"), els = list.children;
+    if (els[lyrIdx]) els[lyrIdx].querySelectorAll(".w").forEach(s => s.style.removeProperty("--p"));
+    lyrIdx = i;
+    for (let j = 0; j < els.length; j++) els[j].classList.toggle("on", j === i);
+    const el = els[Math.max(0, i)]; if (!el) return;
+    list.style.transform = `translateY(${Math.round($(".lyr").clientHeight * 0.32 - el.offsetTop)}px)`;
+  }
+  // relleno de la línea actual: palabras (--p) o puntos (--d); ~30 veces por segundo
+  function fillLine(pos) {
+    const l = lyr.lines[lyrIdx], el = $(".lyrlist").children[lyrIdx];
+    if (!l || !el) return;
+    const k = (t, e) => Math.max(0, Math.min(1, (pos - t) / Math.max(0.05, e - t)));
+    if (l.dots) {
+      const p = k(l.t, l.e);
+      [...el.children].forEach((d, i) => d.style.setProperty("--d", Math.max(0, Math.min(1, p * 3 - i)).toFixed(3)));
+    } else if (l.w && l.w.length) {
+      const spans = el.querySelectorAll(":scope > .wd > .w");
+      l.w.forEach((w, i) => spans[i] && spans[i].style.setProperty("--p", k(w.t, w.e).toFixed(3)));
+    }
+  }
+
+  // ---------- estado ----------
+  async function poll() {
+    const r = await get("/status");
+    document.body.classList.toggle("lost", !r);
+    if (!r) return;
+    st = r; stAt = performance.now();
+    document.body.classList.toggle("off", !r.active);
+    if (r.airplay_name) $(".idle .how").innerHTML = `En el iPhone: Centro de Control → AirPlay → <b></b> (o por Bluetooth)`,
+      $(".idle .how b").textContent = r.airplay_name;
+    document.body.classList.toggle("paused", !!r.paused);
+    if (!r.active) return;
+    if (curId !== r.id) {
+      curId = r.id; coverTry = 0; coverSrc = r.cover_src; lyrV = r.lyrics_v;
+      $(".title").textContent = r.title || "";
+      $(".artist").textContent = r.artist || "";
+      $(".album").textContent = r.album || "";
+      loadCover(r.id); loadLyrics(r.id);
+    }
+    setMotion(r.motion);
+    if (r.lyrics_v && r.lyrics_v !== lyrV) { lyrV = r.lyrics_v; if (lyr.id === r.id) loadLyrics(r.id); }
+    if (r.cover_src && r.cover_src !== coverSrc) { coverSrc = r.cover_src; coverTry = 0; loadCover(r.id); }
+  }
+
+  let uiAt = 0, fillAt = 0;
+  function frame(now) {
+    requestAnimationFrame(frame);
+    drawOrbs(now);
+    if (!st?.active || !lyr.lines.length && now - uiAt < 100) return;
+    const pos = st.pos + (st.paused ? 0 : (performance.now() - stAt) / 1000), dur = st.duration || 0;
+    if (lyr.lines.length && !lyr.plain && now - fillAt >= 32) {       // letra: ~30 fps para que el relleno sea suave
+      fillAt = now;
+      let li = -1;
+      for (let i = 0; i < lyr.lines.length; i++) { if (lyr.lines[i].t <= pos + 0.12) li = i; else break; }
+      scrollLyrics(li);
+      fillLine(pos);
+    }
+    if (now - uiAt < 100) return; uiAt = now;                          // barra y textos: 10 veces por segundo
+    $(".fill").style.width = dur ? `${Math.min(100, 100 * pos / dur)}%` : "0";
+    $(".pos").textContent = fmt(Math.min(pos, dur || pos)); $(".dur").textContent = fmt(dur);
+    if (lyr.plain && lyr.lines.length)                                  // sin tiempos: avanzar proporcional a la canción
+      scrollLyrics(dur ? Math.min(lyr.lines.length - 1, Math.floor(lyr.lines.length * pos / dur)) : 0);
+  }
+
+  addEventListener("resize", () => { const i = lyrIdx; lyrIdx = -2; scrollLyrics(i); });
+  async function wake() { try { await navigator.wakeLock?.request("screen"); } catch (e) {} }
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && wake());
+  wake();
+  const clock = () => { $(".clock").textContent = new Date().toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" }); };
+  clock(); setInterval(clock, 10000);
+  poll(); setInterval(poll, 700);
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

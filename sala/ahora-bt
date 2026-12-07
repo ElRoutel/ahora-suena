@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""«Sala TV» como bocina Bluetooth para el iPhone (así Apple Music permite SharePlay: solo lo ofrece con
+HomePod, Apple TV, CarPlay o bocinas Bluetooth, no con receptores AirPlay de terceros).
+
+- Agente de emparejamiento: acepta solo mientras la sala está en modo emparejar (`ahora-bt pair`, 3 min),
+  y deja confiable al dispositivo, para que después se reconecte solo. Fuera de esa ventana rechaza.
+- El audio (A2DP) lo toma PipeWire y sale por la salida por defecto (HDMI a la TV).
+- Metadata AVRCP del iPhone (org.bluez.MediaPlayer1): título, artista, álbum, duración, posición, estado.
+  Se sirve en http://127.0.0.1:8790/bt (llega a la PC por el túnel SSH).
+
+Uso: ahora-bt            servicio (agente + metadata)
+     ahora-bt pair [s]   abre la ventana de emparejamiento (por defecto 180 s)
+Solo Python del sistema (python3-dbus, python3-gi).
+"""
+import json, os, sys, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import dbus
+import dbus.mainloop.glib
+import dbus.service
+from gi.repository import GLib
+
+BUS, AGENT_PATH = "org.bluez", "/ahora/agent"
+PORT = 8790
+ALIAS = "Sala TV"
+STATE = {"connected": False, "device": None, "status": "stopped", "title": "", "artist": "", "album": "",
+         "duration": 0.0, "position": 0.0, "at": 0.0, "pairing_until": 0.0}
+LOCK = threading.Lock()
+
+
+def log(*a):
+    print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+def adapter(bus):
+    om = dbus.Interface(bus.get_object(BUS, "/"), "org.freedesktop.DBus.ObjectManager")
+    for path, ifs in om.GetManagedObjects().items():
+        if "org.bluez.Adapter1" in ifs:
+            return path
+    return None
+
+
+class Rejected(dbus.DBusException):
+    _dbus_error_name = "org.bluez.Error.Rejected"
+
+
+class Agent(dbus.service.Object):
+    """NoInputNoOutput: «just works». Solo dentro de la ventana de emparejamiento, o si ya es de confianza."""
+
+    def __init__(self, bus):
+        super().__init__(bus, AGENT_PATH)
+        self.bus = bus
+
+    def _trusted(self, dev):
+        try:
+            return bool(dbus.Interface(self.bus.get_object(BUS, dev), "org.freedesktop.DBus.Properties")
+                        .Get("org.bluez.Device1", "Trusted"))
+        except dbus.DBusException:
+            return False
+
+    def _allow(self, dev, what):
+        ok = time.time() < STATE["pairing_until"] or self._trusted(dev)
+        log(what, dev, "→", "aceptado" if ok else "rechazado (fuera del modo emparejar)")
+        if not ok:
+            raise Rejected("fuera del modo emparejar")
+        if not self._trusted(dev):
+            dbus.Interface(self.bus.get_object(BUS, dev), "org.freedesktop.DBus.Properties").Set(
+                "org.bluez.Device1", "Trusted", dbus.Boolean(True))
+
+    @dbus.service.method("org.bluez.Agent1", in_signature="", out_signature="")
+    def Release(self): pass
+
+    @dbus.service.method("org.bluez.Agent1", in_signature="os", out_signature="")
+    def AuthorizeService(self, dev, uuid): self._allow(dev, "servicio " + str(uuid))
+
+    @dbus.service.method("org.bluez.Agent1", in_signature="o", out_signature="")
+    def RequestAuthorization(self, dev): self._allow(dev, "autorización")
+
+    @dbus.service.method("org.bluez.Agent1", in_signature="ou", out_signature="")
+    def RequestConfirmation(self, dev, passkey): self._allow(dev, f"confirmación {passkey:06d}")
+
+    @dbus.service.method("org.bluez.Agent1", in_signature="o", out_signature="s")
+    def RequestPinCode(self, dev): self._allow(dev, "PIN"); return "0000"
+
+    @dbus.service.method("org.bluez.Agent1", in_signature="o", out_signature="u")
+    def RequestPasskey(self, dev): self._allow(dev, "passkey"); return dbus.UInt32(0)
+
+    @dbus.service.method("org.bluez.Agent1", in_signature="ouq", out_signature="")
+    def DisplayPasskey(self, dev, passkey, entered): pass
+
+    @dbus.service.method("org.bluez.Agent1", in_signature="os", out_signature="")
+    def DisplayPinCode(self, dev, pin): pass
+
+    @dbus.service.method("org.bluez.Agent1", in_signature="", out_signature="")
+    def Cancel(self): pass
+
+
+def refresh(bus):
+    """Lee el reproductor AVRCP del iPhone conectado (si hay)."""
+    om = dbus.Interface(bus.get_object(BUS, "/"), "org.freedesktop.DBus.ObjectManager")
+    objs = om.GetManagedObjects()
+    conn = [p for p, i in objs.items() if "org.bluez.Device1" in i and i["org.bluez.Device1"].get("Connected")
+            and any(u.startswith("0000110a") for u in i["org.bluez.Device1"].get("UUIDs", []))]  # tiene Audio Source
+    players = [(p, i["org.bluez.MediaPlayer1"]) for p, i in objs.items() if "org.bluez.MediaPlayer1" in i]
+    with LOCK:
+        STATE["connected"] = bool(conn)
+        STATE["device"] = str(objs[conn[0]]["org.bluez.Device1"].get("Alias")) if conn else None
+        if not players:
+            STATE["status"] = "stopped" if not conn else STATE["status"]
+            return
+        _, pl = players[0]
+        tr = pl.get("Track", {})
+        STATE.update(title=str(tr.get("Title", "")), artist=str(tr.get("Artist", "")), album=str(tr.get("Album", "")),
+                     duration=int(tr.get("Duration", 0)) / 1000, status=str(pl.get("Status", "stopped")),
+                     position=int(pl.get("Position", 0)) / 1000, at=time.time())
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+
+    def do_GET(self):
+        if self.path.split("?")[0] != "/bt":
+            self.send_response(404); self.end_headers(); return
+        with LOCK:
+            s = dict(STATE)
+        if s["status"] == "playing":                       # posición extrapolada desde la última lectura
+            s["position"] = round(s["position"] + time.time() - s["at"], 3)
+        s["pairing"] = time.time() < s.pop("pairing_until")
+        body = json.dumps(s, ensure_ascii=False).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):                                     # POST /pair?s=180 (desde la PC o `ahora-bt pair`)
+        if self.path.split("?")[0] != "/pair":
+            self.send_response(404); self.end_headers(); return
+        secs = 180
+        if "s=" in self.path:
+            try: secs = max(30, min(600, int(self.path.split("s=")[1])))
+            except ValueError: pass
+        GLib.idle_add(open_pairing, secs)
+        self.send_response(204); self.end_headers()
+
+
+BUS_REF = {}
+
+
+def open_pairing(secs):
+    bus = BUS_REF["bus"]
+    ad = adapter(bus)
+    props = dbus.Interface(bus.get_object(BUS, ad), "org.freedesktop.DBus.Properties")
+    props.Set("org.bluez.Adapter1", "Alias", dbus.String(ALIAS))
+    props.Set("org.bluez.Adapter1", "Pairable", dbus.Boolean(True))
+    props.Set("org.bluez.Adapter1", "DiscoverableTimeout", dbus.UInt32(secs))
+    props.Set("org.bluez.Adapter1", "Discoverable", dbus.Boolean(True))
+    with LOCK:
+        STATE["pairing_until"] = time.time() + secs
+    log(f"modo emparejar {secs} s: en el iPhone, Ajustes → Bluetooth → «{ALIAS}»")
+    return False
+
+
+def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "pair":
+        import urllib.request
+        secs = sys.argv[2] if len(sys.argv) > 2 else "180"
+        urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{PORT}/pair?s={secs}", method="POST"), timeout=5)
+        print(f"Modo emparejar abierto {secs} s. En el iPhone: Ajustes → Bluetooth → «{ALIAS}».")
+        return
+    dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+    bus = dbus.SystemBus(); BUS_REF["bus"] = bus
+    ad = None
+    while not ad:                                          # esperar al adaptador (rfkill, arranque)
+        ad = adapter(bus)
+        if not ad: time.sleep(3)
+    props = dbus.Interface(bus.get_object(BUS, ad), "org.freedesktop.DBus.Properties")
+    props.Set("org.bluez.Adapter1", "Powered", dbus.Boolean(True))
+    props.Set("org.bluez.Adapter1", "Alias", dbus.String(ALIAS))
+    Agent(bus)
+    mgr = dbus.Interface(bus.get_object(BUS, "/org/bluez"), "org.bluez.AgentManager1")
+    mgr.RegisterAgent(AGENT_PATH, "NoInputNoOutput")
+    mgr.RequestDefaultAgent(AGENT_PATH)
+    log("agente listo; adaptador", ad, "como", ALIAS)
+
+    def on_change(*a, **k):
+        try: refresh(bus)
+        except dbus.DBusException: pass
+    bus.add_signal_receiver(on_change, signal_name="PropertiesChanged", dbus_interface="org.freedesktop.DBus.Properties",
+                            bus_name=BUS, path_keyword="path")
+    bus.add_signal_receiver(on_change, signal_name="InterfacesAdded", bus_name=BUS)
+    bus.add_signal_receiver(on_change, signal_name="InterfacesRemoved", bus_name=BUS)
+    GLib.timeout_add(1000, lambda: (on_change(), True)[1])  # la posición AVRCP no siempre avisa: leer cada 1 s
+    refresh(bus)
+    srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    GLib.MainLoop().run()
+
+
+if __name__ == "__main__":
+    main()

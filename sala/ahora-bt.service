@@ -1,0 +1,12 @@
+[Unit]
+Description=Ahora suena: «Sala TV» como bocina Bluetooth (agente + metadata AVRCP en :8790)
+After=bluetooth.target pipewire.service
+
+[Service]
+ExecStartPre=-/usr/sbin/rfkill unblock bluetooth
+ExecStart=/usr/bin/python3 %h/.local/bin/ahora-bt
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

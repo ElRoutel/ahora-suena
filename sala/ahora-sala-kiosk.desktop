@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Ahora suena (pantalla)
+Comment=Pantalla Now Playing de AirPlay en la TV de la sala (Brave en kiosco)
+Exec=sh -c '$HOME/.local/bin/ahora-sala-kiosk'
+X-GNOME-Autostart-enabled=true
+X-MATE-Autostart-enabled=true

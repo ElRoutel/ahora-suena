@@ -1,0 +1,12 @@
+[Unit]
+Description=Ahora suena: túnel SSH a la sala (la sala ve la pantalla en su :8780; la PC ve el Bluetooth de la sala en su :8790)
+After=network-online.target ahora-suena.service
+
+[Service]
+EnvironmentFile=%h/Projects/ahora-suena/ahora.env
+ExecStart=/usr/bin/ssh -F ${AHORA_SSH_CONFIG} -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -R 127.0.0.1:8780:127.0.0.1:8780 -L 127.0.0.1:8790:127.0.0.1:8790 ${AHORA_SALA_HOST}
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
