@@ -11,6 +11,10 @@ De paso lee lo que en AirPlay 1 va en claro:
   - los paquetes de sincronía (control, cada ~1 s): marca RTP que está sonando en ese instante,
   - FLUSH (pausa / adelantar) y TEARDOWN.
 Posición = (RTP sonando - inicio) / 44100. La sirve en JSON en http://127.0.0.1:8791/status para ahora_suena.py.
+
+El audio va cifrado (MFi-SAP, no se puede abrir), pero el tamaño de cada paquete sigue a la música: ahora_ritmo.py lo
+convierte en nivel/golpe ~31 veces por segundo, DESPUÉS de reenviar cada paquete. /ritmo?desde=N da los cuadros con
+`en` = segundos hasta que suenan (marca RTP del cuadro − RTP que suena ahora). AHORA_RITMO=0 lo apaga.
 """
 import asyncio
 import json
@@ -28,6 +32,12 @@ except Exception as e:  # pragma: no cover
     ahora_despertar = None
     print("sin ahora_despertar:", e, flush=True)
 
+try:                    # ritmo (tamaño de los paquetes de audio) para los orbes; si falta o falla, el relé sigue igual
+    import ahora_ritmo
+except Exception as e:  # pragma: no cover
+    ahora_ritmo = None
+    print("sin ahora_ritmo:", e, flush=True)
+
 # IP del Yamaha de respaldo (ahora.env). La de verdad se busca por mDNS (su anuncio AirPlay): el AV puede perder el
 # DHCP y cambiar de IP (169.254.x). Se vuelve a buscar cada vez que la conexión con él falla.
 AV_HOST = os.environ.get("AHORA_AV_HOST", "")
@@ -43,6 +53,7 @@ TXT_FALLBACK = ["txtvers=1", "ch=2", "cn=0,1", "da=true", "et=0,4", "ft=0x44F0A0
 VERBOSE = os.environ.get("AHORA_BRIDGE_VERBOSE", "") == "1"
 # si el Yamaha no acepta la conexión (apagado): se enciende por YNC y se reintenta hasta estos segundos
 AV_ESPERA = float(os.environ.get("AHORA_AV_ESPERA", "20"))
+RITMO = os.environ.get("AHORA_RITMO", "1") != "0"
 
 
 def log(*a):
@@ -89,6 +100,32 @@ class Clock:
 
 
 C = Clock()
+R = ahora_ritmo.Ritmo() if (ahora_ritmo and RITMO) else None
+
+
+def rtp_ahora():
+    """Marca RTP que suena en este instante (de la última sincronía); None en pausa o sin sincronía."""
+    if C.play_rtp is None or C.frozen is not None or time.time() - C.play_at > 2.5:
+        return None
+    return (C.play_rtp + int((time.time() - C.play_at) * SR)) & 0xFFFFFFFF
+
+
+def on_audio(data):
+    """Paquete de audio del iPhone, YA reenviado al Yamaha: solo se mide su tamaño. Nunca lanza."""
+    try:
+        if R is not None and len(data) > 12 and (data[1] & 0x7F) == 0x60:
+            R.paquete(struct.unpack(">I", data[4:8])[0], len(data) - 12)
+    except Exception as e:  # pragma: no cover
+        log("ritmo: paquete ignorado:", repr(e))
+
+
+def ritmo_json(desde):
+    if R is None:
+        return {"ok": False, "n": 0, "f": []}
+    ahora = rtp_ahora()
+    if ahora is None:
+        return {"ok": True, "n": R.n, "f": []}
+    return {"ok": True, **R.desde(desde, ahora)}
 
 
 def dmap_items(b):
@@ -132,7 +169,18 @@ def on_request(method, headers, body):
                 C.start = C.end = None
             C.meta = meta
             log("pista:", meta.get("artist"), "—", meta.get("title"))
+    elif method == "ANNOUNCE":
+        try:
+            if ahora_ritmo:
+                a = ahora_ritmo.resumen_announce(body)     # sin valores: códec y tipo de cifrado
+                log(f"ANNOUNCE: {a.get('codec')} {a.get('bits', '?')} bit {a.get('tasa', '?')} Hz, cifrado {a['cifrado']}")
+            if R is not None:
+                R.reset()
+        except Exception as e:  # pragma: no cover
+            log("ANNOUNCE ilegible:", repr(e))
     elif method == "FLUSH":
+        if R is not None:
+            R.flush()
         p = C.pos()
         C.frozen = p
         C.play_rtp = None
@@ -156,12 +204,13 @@ def on_sync(data):
 
 # ---------------- UDP: un socket por canal, despacha según quién manda ----------------
 class UdpRelay(asyncio.DatagramProtocol):
-    def __init__(self, name, iphone_ip, av_ip, on_from_iphone=None):
+    def __init__(self, name, iphone_ip, av_ip, on_from_iphone=None, after_iphone=None):
         self.name, self.iphone_ip, self.av_ip = name, iphone_ip, av_ip
         self.iphone_port = None     # puerto del iPhone para este canal (del SETUP)
         self.av_port = None         # puerto del Yamaha para este canal (de la respuesta al SETUP)
         self.av_last_src = None
         self.on_from_iphone = on_from_iphone
+        self.after_iphone = after_iphone     # se llama DESPUÉS de reenviar (no retrasa el audio)
         self.transport = None
 
     def connection_made(self, t):
@@ -179,6 +228,8 @@ class UdpRelay(asyncio.DatagramProtocol):
             port = self.av_last_src if (self.name == "timing" and self.av_last_src) else self.av_port
             if port:
                 self.transport.sendto(data, (self.av_ip, port))
+            if self.after_iphone:
+                self.after_iphone(data)
 
     @property
     def port(self):
@@ -302,7 +353,8 @@ async def handle(r_ip, w_ip):
                 for ch in ("server", "control", "timing"):
                     if ch not in relays:
                         _, proto = await loop.create_datagram_endpoint(
-                            lambda ch=ch: UdpRelay(ch, iphone_ip, av_ip, on_sync if ch == "control" else None),
+                            lambda ch=ch: UdpRelay(ch, iphone_ip, av_ip, on_sync if ch == "control" else None,
+                                                   on_audio if ch == "server" else None),
                             local_addr=("0.0.0.0", 0))
                         relays[ch] = proto
                 for ch in ("control", "timing"):
@@ -357,8 +409,10 @@ async def handle(r_ip, w_ip):
 # ---------------- HTTP de estado ----------------
 async def http(reader, writer):
     try:
-        await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 3)
-        body = json.dumps(C.snapshot()).encode()
+        head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 3)
+        path = head.split(b" ", 2)[1].decode("latin-1") if head.count(b" ") >= 2 else "/"
+        m = re.match(r"/ritmo(?:\?desde=(\d+))?$", path)
+        body = json.dumps(ritmo_json(int(m.group(1) or 0)) if m else C.snapshot()).encode()
         writer.write(b"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n"
                      b"Content-Length: " + str(len(body)).encode() + b"\r\n\r\n" + body)
         await writer.drain()
