@@ -193,6 +193,8 @@ class State:
                 "av_volume": AVV.get() if AV_URL else None,
                 # pulso de los orbes: solo por el puente (es el que ve los paquetes de audio)
                 "ritmo": {"fuerza": RITMO_FUERZA} if (self.source == "avb" and ritmo_on()) else None,
+                # AutoMix: segundos de mezcla con la canción anterior (la página funde portada y última línea)
+                "mezcla": MEZCLA["s"] if (self.source == "avb" and MEZCLA["key"] == k) else 0,
                 "server_time": time.time(),
             }
 
@@ -277,6 +279,9 @@ AVC = AvClock()
 _AV_RE = {k: re.compile(rf"<{k}>(.*?)</{k}>", re.S) for k in ("Feature_Availability", "Playback_Info", "Artist", "Album", "Song")}
 
 
+MEZCLA = {"key": None, "s": 0.0}         # AutoMix: cuánto se solapa la canción actual con la anterior (puente)
+
+
 def bridge_get():
     """El iPhone por el puente hacia el Yamaha: metadata y posición exacta; None si no hay sesión."""
     try:
@@ -293,6 +298,7 @@ def bridge_get():
         if not a:
             return None
         meta = a[1]
+    MEZCLA.update(key=track_key(meta), s=float(j.get("mezcla") or 0))
     return "avb", meta, "Playing" if j.get("playing") else "Paused", j["pos"], j.get("duration") or 0, ""
 
 

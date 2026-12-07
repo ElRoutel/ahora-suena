@@ -69,6 +69,8 @@ class Clock:
     def reset(self):
         self.connected = False
         self.start = self.end = None       # marcas RTP de la canción (progress)
+        self.prev_end = None               # fin de la canción anterior (para medir la mezcla de AutoMix)
+        self.mezcla = 0.0                  # s que la canción actual se solapa con la anterior (AutoMix); 0 = no
         self.play_rtp, self.play_at = None, 0.0   # última sincronía: RTP que suena y cuándo llegó
         self.frozen = None                 # posición congelada (pausa / FLUSH)
         self.meta = {}
@@ -96,7 +98,7 @@ class Clock:
     def snapshot(self):
         p = self.pos()
         return {"connected": self.connected, "playing": self.playing(), "pos": None if p is None else round(p, 3),
-                "duration": round(self.duration(), 3), "latency": self.latency, **self.meta,
+                "duration": round(self.duration(), 3), "latency": self.latency, "mezcla": self.mezcla, **self.meta,
                 "server_time": time.time()}
 
 
@@ -147,6 +149,20 @@ def parse_dmap(b):
     return out
 
 
+MEZCLA_MAX = 15.0       # más solape que esto = saltaste de canción, no es una mezcla
+
+
+def solape(fin_anterior, inicio_nuevo):
+    """Segundos que la canción nueva empieza antes de que acabe la anterior (marcas RTP, con vuelta de 32 bits).
+    AutoMix no avisa de que mezcla: solo cambia de pista antes de tiempo. 0 si no se solapan, si es menos de 0.3 s
+    (álbum continuo) o si es más de MEZCLA_MAX (un salto)."""
+    d = (fin_anterior - inicio_nuevo) & 0xFFFFFFFF
+    if d > 0x80000000:
+        return 0.0
+    s = d / SR
+    return round(s, 2) if 0.3 <= s <= MEZCLA_MAX else 0.0
+
+
 def on_request(method, headers, body):
     """Lo que manda el iPhone al Yamaha."""
     ct = headers.get("content-type", "")
@@ -160,6 +176,11 @@ def on_request(method, headers, body):
                 C.frozen = ((c - s) & 0xFFFFFFFF) / SR    # en pausa / tras un salto: lo que dice el iPhone
             if new:
                 log(f"progress: inicio={s} actual={c} fin={e} ({((e - s) & 0xFFFFFFFF) / SR:.1f} s)")
+                if C.prev_end is not None:
+                    C.mezcla = solape(C.prev_end, s)
+                    if C.mezcla:
+                        log(f"AutoMix: mezcla de {C.mezcla:.1f} s con la anterior")
+                    C.prev_end = None
     elif method == "SET_PARAMETER" and "dmap" in ct:
         meta = parse_dmap(body)
         # el iPhone manda primero un «Cargando…» sin artista: no es una canción
@@ -167,6 +188,7 @@ def on_request(method, headers, body):
             if C.meta.get("title") and (meta.get("title"), meta.get("artist")) != (C.meta.get("title"), C.meta.get("artist")):
                 # canción nueva: su `progress` llega ~2 s después; hasta entonces no hay posición ni duración
                 # (si no, se reportaría la duración de la anterior y la búsqueda en Apple elige otra versión)
+                C.prev_end, C.mezcla = C.end, 0.0
                 C.start = C.end = None
             C.meta = meta
             log("pista:", meta.get("artist"), "—", meta.get("title"))

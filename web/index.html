@@ -31,6 +31,10 @@
   .art img { transition: opacity .5s; }
   .art video { opacity: 0; transition: opacity .8s; }
   .art.motion video { opacity: 1; }
+  /* AutoMix: la portada anterior congelada encima, se funde mientras dura la mezcla */
+  .art canvas.prev { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; opacity: 0; pointer-events: none; }
+  /* AutoMix: la última línea de la canción anterior se queda y se desvanece subiendo */
+  .lyr .prevln { position: absolute; left: 0; right: 0; margin-top: 0; opacity: 1; pointer-events: none; }
 
   .meta { margin-top: calc(var(--u) * 2.1); font-size: calc(var(--u) * 1.6); line-height: 1.3; }
   .title { display: flex; align-items: center; gap: calc(var(--u) * .45); margin: 0; font-size: 1em; font-weight: 700; min-width: 0; }
@@ -120,7 +124,7 @@
 
 <main>
   <section class="np">
-    <div class="art"><img alt=""><video muted loop playsinline></video></div>
+    <div class="art"><img alt=""><video muted loop playsinline></video><canvas class="prev"></canvas></div>
     <div class="meta">
       <h1 class="title"><span class="t"></span><span class="e" hidden>E</span></h1>
       <div class="sub"></div>
@@ -281,11 +285,63 @@
     if (RITMO_DEBUG) RITMO_DEBUG.push([Date.now(), +gainShown.toFixed(3)]);
   }
 
+  // ---------- AutoMix: fundido entre canciones ----------
+  // El iPhone no avisa de que mezcla: el puente mide cuánto se solapa la canción nueva con la anterior y lo manda
+  // en /status como `mezcla` (s). Al cambiar de canción se congelan la portada y la última línea de la anterior;
+  // se funden durante lo que queda de la mezcla (o rápido si no hubo mezcla).
+  const mix = { at: 0, done: true, line: null, timer: 0 };
+  function mixStart() {
+    mixEnd();
+    const art = $(".art"), cv = $(".art canvas.prev"), v = $(".art video"), img = $(".art img");
+    const src = art.classList.contains("motion") && v.readyState >= 2 ? v : (img.complete && img.naturalWidth ? img : null);
+    if (src) {
+      const w = art.clientWidth, h = art.clientHeight;
+      cv.width = w; cv.height = h;
+      try { cv.getContext("2d").drawImage(src, 0, 0, w, h); cv.style.transition = "none"; cv.style.opacity = 1; } catch (e) {}
+    }
+    const el = $(".lyrlist").children[lyrIdx];
+    if (el && !el.classList.contains("dots") && el.textContent.trim()) {
+      const r = el.getBoundingClientRect(), box = $(".lyr").getBoundingClientRect();
+      const c = el.cloneNode(true);
+      c.classList.add("on", "prevln");
+      c.querySelectorAll(".w").forEach(w => w.style.setProperty("--p", 1));
+      c.style.top = (r.top - box.top) + "px";
+      c.style.transition = "none";
+      $(".lyr").appendChild(c); mix.line = c;
+    }
+    mix.at = performance.now(); mix.done = false;
+  }
+  function mixTick() {
+    if (mix.done) return;
+    const t = (performance.now() - mix.at) / 1000, m = st?.mezcla || 0, img = $(".art img");
+    const lista = img.complete && img.naturalWidth > 0;
+    // la mezcla llega con el `progress` de la canción nueva (~2 s después del título); sin ella a los 3 s: no hubo
+    if (!((m > 0 || t > 3) && (lista || t > 6))) return;
+    const d = m > 0 ? Math.max(0.8, m - (st?.pos || 0)) : 0.4;
+    mix.done = true;
+    const cv = $(".art canvas.prev");
+    cv.style.transition = `opacity ${d}s linear`; cv.style.opacity = 0;
+    if (mix.line) {
+      const c = mix.line;
+      c.style.transition = `opacity ${d}s ease, transform ${d}s ease`;
+      c.style.opacity = 0; c.style.transform = "translateY(-60%)";
+    }
+    clearTimeout(mix.timer);
+    mix.timer = setTimeout(mixEnd, d * 1000 + 100);
+  }
+  function mixEnd() {
+    clearTimeout(mix.timer);
+    if (mix.line) { mix.line.remove(); mix.line = null; }
+    const cv = $(".art canvas.prev"); cv.style.transition = "none"; cv.style.opacity = 0;
+    if (!mix.done) mix.done = true;
+    document.body.classList.toggle("no-lyr", lyr.lines.length === 0 && lyr.id === curId && !lyr.loading);
+  }
+
   // ---------- portada ----------
   let coverTry = 0;
   function loadCover(id) {
     const img = $(".art img");
-    img.onload = () => { target = paletteFrom(img); };
+    img.onload = () => { target = paletteFrom(img); mixTick(); };
     img.onerror = () => { if (curId === id && coverTry++ < 10) setTimeout(() => loadCover(id), 1500); };
     img.src = "/cover?id=" + id + "&s=" + (coverSrc || "") + "&t=" + coverTry;
   }
@@ -301,7 +357,7 @@
   // lyr.lines: [{t, e, text, w: [{t, e, s}], bg, dots}] — w solo si es palabra por palabra (Apple «Word»)
   const GAP = 4.5;                                          // s sin letra a partir de los que salen «• • •»
   async function loadLyrics(id) {
-    lyr = { id, lines: [], plain: false, words: false };
+    lyr = { id, lines: [], plain: false, words: false, loading: true };
     buildLyrics();
     let r = null;
     for (let i = 0; i < 40 && curId === id; i++) {           // el servidor la busca en segundo plano
@@ -309,7 +365,8 @@
       if (r && !r.pending) break;
       await new Promise(ok => setTimeout(ok, 1000));
     }
-    if (curId !== id || !r || r.pending) return;
+    if (curId === id) lyr.loading = false;
+    if (curId !== id || !r || r.pending) { if (curId === id && mix.done) buildLyrics(); return; }
     let lines = [];
     if (r.apple && r.apple.length) {
       lyr.words = r.timing === "Word";
@@ -358,7 +415,7 @@
       if (l.bg) { const b = document.createElement("span"); b.className = "bgv"; b.textContent = l.bg; d.appendChild(b); }
       list.appendChild(d);
     }
-    document.body.classList.toggle("no-lyr", lyr.lines.length === 0);
+    if (mix.done || lyr.lines.length) document.body.classList.toggle("no-lyr", lyr.lines.length === 0);
     document.body.classList.toggle("plain", lyr.plain);
     document.body.classList.toggle("words", lyr.words);
     document.body.classList.toggle("duo", lyr.lines.some(l => l.r));
@@ -425,6 +482,7 @@
     setVolume(r.av_volume);
     if (!r.active) return;
     if (curId !== r.id) {
+      if (curId) mixStart();                                  // canción nueva: congelar la anterior para fundirla
       curId = r.id; coverTry = 0; coverSrc = r.cover_src; lyrV = r.lyrics_v;
       $(".title .t").textContent = r.title || "";
       $(".sub").textContent = [r.artist, r.album].filter(Boolean).join(" — ");
@@ -432,6 +490,7 @@
     }
     $(".title .e").hidden = !r.explicit;
     setMotion(r.motion);
+    mixTick();
     if (r.lyrics_v && r.lyrics_v !== lyrV) { lyrV = r.lyrics_v; if (lyr.id === r.id) loadLyrics(r.id); }
     if (r.cover_src && r.cover_src !== coverSrc) { coverSrc = r.cover_src; coverTry = 0; loadCover(r.id); }
   }

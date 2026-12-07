@@ -347,6 +347,13 @@ de portada en cada monitor.
   Saltar de canción con AutoMix tampoco manda FLUSH (solape de 80–110 s = la canción no terminó). Como el `inicio`
   marca el instante exacto en que empieza la canción nueva dentro del audio, la letra y la portada cambian en el
   momento correcto aunque la anterior siga sonando de fondo unos segundos.
+- **Fundido de AutoMix** — 2026-12-07: el puente guarda el `fin` de la canción anterior al llegar el DMAP nuevo y,
+  con el primer `progress` de la nueva, publica `mezcla` (s de solape, 0.3–15 s; fuera de ese rango no es mezcla) en
+  /status del puente y del servidor. La página congela la portada anterior en un `<canvas>` (también el cuadro
+  actual si era animada) y clona su última línea; los funde durante lo que queda de la mezcla (`mezcla − pos`, mín.
+  0.8 s) o en 0.4 s si a los 3 s no llegó mezcla. Mientras dura, no se oculta la columna de letra (antes desaparecía
+  hasta cargar la nueva). Probado en Chromium sin ventana con un servidor falso, en tiempo real vía CDP (en tiempo
+  virtual las transiciones CSS no se ven a medias).
 - **Apagar la TV** por red requiere vincular la PC con la TV LG (aviso en pantalla, una vez); el AV en Standby no la
   apaga por HDMI-CEC.
 - **Apagar la sala por SSH** pide autenticación de polkit; desde la sesión gráfica sí se puede:
