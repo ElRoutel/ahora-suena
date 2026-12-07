@@ -6,84 +6,97 @@
 <title>Ahora suena</title>
 <style>
   @font-face { font-family: "InterQ"; src: url("/fonts/inter.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+  /* maqueta copiada de la pantalla completa de Apple Music (web) a 1920×1080: u = 1/100 de la altura útil en 16:9 */
   :root {
-    --bg: #0b0b0d; --fg: #f5f5f7; --dim: rgba(245,245,247,.68); --faint: rgba(245,245,247,.45);
-    --u: min(1vh, 0.5625vw);           /* 1/100 de la altura útil en 16:9 */
+    --bg: #0b0b0d; --fg: #fff; --dim: rgba(255,255,255,.62); --faint: rgba(255,255,255,.5);
+    --u: min(1vh, 0.5625vw);
+    --ease: cubic-bezier(.25,.8,.25,1);
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden; cursor: none;
     font-family: "InterQ", "Inter", "Ubuntu", "Noto Sans", system-ui, sans-serif; font-feature-settings: "cv11", "ss01"; -webkit-font-smoothing: antialiased; }
-  /* orbes con los colores de la portada (WebGL a 1/4 de resolución; la sala es una APU Kaveri: nada de blur) */
+  /* fondo: orbes con los colores de la portada (WebGL a 1/4 de resolución), vivos como el de Apple */
   #orbs { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: #0b0b12; }
-  .shade { position: fixed; inset: 0; background:
-    radial-gradient(130% 100% at 30% 45%, rgba(0,0,0,.12) 0%, rgba(0,0,0,.28) 60%, rgba(0,0,0,.55) 100%); }
-  main, .idle { text-shadow: 0 1px calc(var(--u) * .6) rgba(0,0,0,.25); }
+  .shade { position: fixed; inset: 0; background: radial-gradient(140% 110% at 40% 45%, rgba(0,0,0,.04) 0%, rgba(0,0,0,.14) 60%, rgba(0,0,0,.32) 100%); }
 
-  main { position: relative; height: 100%; display: grid; grid-template-columns: calc(var(--u) * 54) minmax(0, 1fr);
-    gap: calc(var(--u) * 11); align-items: center; padding: calc(var(--u) * 8) calc(var(--u) * 9) calc(var(--u) * 10) calc(var(--u) * 12); }
-  body.no-lyr main { grid-template-columns: calc(var(--u) * 62); justify-content: center; }
-  .np { display: flex; flex-direction: column; min-width: 0; }
-  .art { position: relative; width: 100%; aspect-ratio: 1; border-radius: calc(var(--u) * 1.2); overflow: hidden;
-    background: rgba(255,255,255,.06); box-shadow: 0 calc(var(--u) * 2.5) calc(var(--u) * 7) rgba(0,0,0,.45);
-    transition: transform .6s cubic-bezier(.2,.8,.2,1); }
-  body.paused .art { transform: scale(.88); }
+  /* columna izquierda: portada (55u) a 21u del borde; título, barra y controles debajo, todo a lo ancho de la portada */
+  .np { position: absolute; width: calc(var(--u) * 55); left: calc(50vw - var(--u) * 67.6); top: calc(50vh - var(--u) * 35.9);
+    transition: left .7s var(--ease); }
+  body.no-lyr .np { left: calc(50vw - var(--u) * 27.5); }
+  .art { position: relative; width: 100%; aspect-ratio: 1; border-radius: calc(var(--u) * .75); overflow: hidden;
+    background: rgba(255,255,255,.08); box-shadow: 0 calc(var(--u) * 1.6) calc(var(--u) * 5) rgba(0,0,0,.32);
+    transform-origin: 50% 50%; transition: transform .6s cubic-bezier(.2,.8,.2,1); }
+  body.paused .art { transform: scale(.86); }
   .art img, .art video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
   .art img { transition: opacity .5s; }
   .art video { opacity: 0; transition: opacity .8s; }
   .art.motion video { opacity: 1; }
-  .title { margin: calc(var(--u) * 3.4) 0 0; font-size: calc(var(--u) * 3.6); font-weight: 650; line-height: 1.15; letter-spacing: -.012em;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .artist { margin-top: calc(var(--u) * .5); font-size: calc(var(--u) * 3); font-weight: 450; color: var(--dim);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .album { margin-top: calc(var(--u) * .4); font-size: calc(var(--u) * 2.1); color: var(--faint);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-  .prog { margin-top: calc(var(--u) * 3); }
-  .bar { height: calc(var(--u) * .6); border-radius: 999px; background: rgba(255,255,255,.18); overflow: hidden; position: relative; }
-  .fill { position: absolute; inset: 0 auto 0 0; width: 0; background: rgba(255,255,255,.92); border-radius: inherit; }
-  .times { display: flex; justify-content: space-between; margin-top: calc(var(--u) * 1.1); font-size: calc(var(--u) * 1.6);
+  .meta { margin-top: calc(var(--u) * 2.1); font-size: calc(var(--u) * 1.6); line-height: 1.3; }
+  .title { display: flex; align-items: center; gap: calc(var(--u) * .45); margin: 0; font-size: 1em; font-weight: 700; min-width: 0; }
+  .title .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .title .e { flex: none; display: inline-grid; place-items: center; width: calc(var(--u) * 1.45); height: calc(var(--u) * 1.45);
+    border-radius: calc(var(--u) * .25); background: rgba(255,255,255,.88); color: rgba(60,20,20,.85);
+    font-size: calc(var(--u) * 1.05); font-weight: 800; line-height: 1; }
+  .title .e[hidden] { display: none; }
+  .sub { font-weight: 600; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .prog { margin-top: calc(var(--u) * 1.9); }
+  .bar { position: relative; height: calc(var(--u) * .36); border-radius: 999px; background: rgba(255,255,255,.4); }
+  .fill { position: absolute; inset: 0 auto 0 0; width: 0; background: rgba(255,255,255,.95); border-radius: inherit; }
+  .knob { position: absolute; top: 50%; left: 0; width: calc(var(--u) * 1.1); height: calc(var(--u) * 1.1); margin: calc(var(--u) * -.55) 0 0 calc(var(--u) * -.55);
+    border-radius: 50%; background: #fff; box-shadow: 0 0 calc(var(--u) * .4) rgba(0,0,0,.2); }
+  .times { display: flex; justify-content: space-between; margin-top: calc(var(--u) * .75); font-size: calc(var(--u) * 1.05);
     font-weight: 500; color: var(--faint); font-variant-numeric: tabular-nums; }
 
-  /* letra: la línea actual queda a ~1/3 de la altura y la lista se desliza (solo transform/opacity) */
-  .side { position: relative; height: 100%; min-width: 0; }
+  /* controles (de adorno: la TV no tiene ratón), el central refleja pausa/reproducción */
+  .ctl { display: flex; justify-content: center; align-items: center; gap: calc(var(--u) * 3.4); margin-top: calc(var(--u) * .9); color: #fff; }
+  .ctl svg { display: block; fill: currentColor; }
+  .ctl .sm { width: calc(var(--u) * 1.6); height: calc(var(--u) * 1.6); opacity: .62; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .ctl .sk { width: calc(var(--u) * 3.6); height: calc(var(--u) * 2.4); stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+  .ctl .pp { width: calc(var(--u) * 3.2); height: calc(var(--u) * 3.2); }
+  .ctl .pp .play, body.paused .ctl .pp .pause { display: none; }
+  body.paused .ctl .pp .play { display: inline; }
+
+  /* letra: arranca a la mitad de la pantalla; la línea actual queda al ~36 % de la altura y la lista se desliza */
+  .side { position: absolute; top: 0; bottom: 0; left: 50vw; width: calc(var(--u) * 64); }
   body.no-lyr .side { display: none; }
   .lyr { position: absolute; inset: 0; overflow: hidden;
-    -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 14%, #000 72%, transparent 100%);
-            mask-image: linear-gradient(180deg, transparent 0, #000 14%, #000 72%, transparent 100%); }
-  .lyrlist { position: absolute; left: 0; right: 0; top: 0; will-change: transform; transition: transform .75s cubic-bezier(.25,.8,.25,1); }
-  .ln { font-size: calc(var(--u) * 4.9); font-weight: 750; line-height: 1.18; letter-spacing: -.015em; padding: calc(var(--u) * 1.5) 0;
-    opacity: .26; transition: opacity .45s ease; max-width: 22ch; }
+    -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 22%, #000 80%, transparent 100%);
+            mask-image: linear-gradient(180deg, transparent 0, #000 22%, #000 80%, transparent 100%); }
+  .lyrlist { position: absolute; left: 0; right: 0; top: 0; will-change: transform; transition: transform .8s var(--ease); }
+  .ln { font-size: calc(var(--u) * 4.4); font-weight: 700; line-height: 1.3; letter-spacing: -.012em; padding: calc(var(--u) * 3) 0;
+    max-width: calc(var(--u) * 62); opacity: .3; filter: blur(calc(var(--bl, 0) * var(--u) * .2));
+    transition: opacity .5s ease, filter .6s ease; }
   .ln.on { opacity: 1; }
-  .ln.gap { font-size: calc(var(--u) * 3.4); letter-spacing: .3em; }
-  /* letra sin tiempos: se muestra completa, desplazándose despacio según el avance de la canción */
-  body.plain .ln { opacity: .85; font-size: calc(var(--u) * 3.6); }
+  /* letra sin tiempos: completa, nítida, desplazándose despacio según el avance de la canción */
+  body.plain .ln { opacity: .85; filter: none; font-size: calc(var(--u) * 3.6); padding: calc(var(--u) * 1.4) 0; }
 
-  /* palabra por palabra (letra de Apple): la línea actual va a opacidad completa y cada palabra se «llena»
-     de blanco de izquierda a derecha mientras se canta (--p = 0..1) y sube un poco, como en Apple Music */
-  body.words .ln.on { opacity: 1; }
+  /* palabra por palabra (letra de Apple): en la línea actual cada palabra se llena de blanco mientras se canta (--p) */
   body.words .ln .wd { display: inline-block; white-space: nowrap; }
   body.words .ln .w { display: inline-block; white-space: pre; color: transparent;
-    background-image: linear-gradient(90deg, #fff calc(var(--p, 0) * 125% - 25%), rgba(255,255,255,.34) calc(var(--p, 0) * 125%));
+    background-image: linear-gradient(90deg, #fff calc(var(--p, 0) * 125% - 25%), rgba(255,255,255,.5) calc(var(--p, 0) * 125%));
     -webkit-background-clip: text; background-clip: text;
-    transform: translateY(calc(var(--p, 0) * var(--u) * -.45)); transition: transform .5s cubic-bezier(.2,.8,.2,1); }
+    transform: translateY(calc(var(--p, 0) * var(--u) * -.25)); transition: transform .5s cubic-bezier(.2,.8,.2,1); }
   body.words .ln:not(.on) .w { background-image: none; color: var(--fg); transform: none; }
   .ln .bgv { display: block; font-size: .62em; font-weight: 650; opacity: .7; margin-top: calc(var(--u) * .6); }
   body.words .ln .bgv .w { --p: 0; }
   /* silencio instrumental: tres puntos que se encienden y «respiran» */
-  .ln.dots { display: flex; gap: calc(var(--u) * 1.6); padding: calc(var(--u) * 2.6) 0 calc(var(--u) * 2.6) calc(var(--u) * .4); }
-  .ln.dots i { width: calc(var(--u) * 1.6); height: calc(var(--u) * 1.6); border-radius: 50%; background: #fff;
-    opacity: calc(.3 + .7 * var(--d, 0)); transform: scale(calc(.8 + .3 * var(--d, 0))); }
-  .ln.dots.on { animation: breathe 2.4s ease-in-out infinite; }
-  @keyframes breathe { 50% { transform: scale(1.12); } }
+  .ln.dots { display: flex; gap: calc(var(--u) * 1); padding: calc(var(--u) * 3.4) 0 calc(var(--u) * 3.4) calc(var(--u) * .2); }
+  .ln.dots i { width: calc(var(--u) * 1.15); height: calc(var(--u) * 1.15); border-radius: 50%; background: #fff;
+    opacity: calc(.35 + .65 * var(--d, 0)); transform: scale(calc(.85 + .25 * var(--d, 0))); }
+  .ln.dots.on { animation: breathe 2.4s ease-in-out infinite; transform-origin: 0 50%; }
+  @keyframes breathe { 50% { transform: scale(1.1); } }
 
-  .idle { position: absolute; inset: 0; display: none; place-content: center; text-align: center; gap: calc(var(--u) * 2.5); }
+  .idle { position: absolute; inset: 0; display: none; place-content: center; text-align: center; gap: calc(var(--u) * 2.5);
+    text-shadow: 0 1px calc(var(--u) * .6) rgba(0,0,0,.25); }
   .idle h1 { margin: 0; font-size: calc(var(--u) * 7); font-weight: 800; letter-spacing: -.02em; }
   .idle p { margin: 0; font-size: calc(var(--u) * 2.6); color: var(--dim); }
   body.off main { display: none; }
   body.off .idle { display: grid; }
-  .clock { position: fixed; right: calc(var(--u) * 5); bottom: calc(var(--u) * 3); font-size: calc(var(--u) * 1.8); color: var(--faint);
+  .clock { position: fixed; right: calc(var(--u) * 3); bottom: calc(var(--u) * 2.4); font-size: calc(var(--u) * 1.5); color: var(--faint);
     font-variant-numeric: tabular-nums; }
-  .offline { position: fixed; left: calc(var(--u) * 5); bottom: calc(var(--u) * 3); font-size: calc(var(--u) * 1.8); color: #fca5a5; display: none; }
+  .offline { position: fixed; left: calc(var(--u) * 3); bottom: calc(var(--u) * 2.4); font-size: calc(var(--u) * 1.5); color: #fca5a5; display: none; }
   body.lost .offline { display: block; }
 </style>
 </head>
@@ -93,12 +106,20 @@
 <main>
   <section class="np">
     <div class="art"><img alt=""><video muted loop playsinline></video></div>
-    <h1 class="title"></h1>
-    <div class="artist"></div>
-    <div class="album"></div>
+    <div class="meta">
+      <h1 class="title"><span class="t"></span><span class="e" hidden>E</span></h1>
+      <div class="sub"></div>
+    </div>
     <div class="prog">
-      <div class="bar"><div class="fill"></div></div>
-      <div class="times"><span class="pos">0:00</span><span class="dur">0:00</span></div>
+      <div class="bar"><div class="fill"></div><div class="knob"></div></div>
+      <div class="times"><span class="pos">0:00</span><span class="rem">-0:00</span></div>
+    </div>
+    <div class="ctl">
+      <svg class="sm" viewBox="0 0 24 24"><path d="M3 7h3.5c2.2 0 3.4 1 4.6 3l1.8 4c1.2 2 2.4 3 4.6 3H21M18 14.5l3 2.5-3 2.5M3 17h3.5c1.5 0 2.5-.5 3.4-1.4M14.1 8.4C15 7.5 16 7 17.5 7H21M18 4.5L21 7l-3 2.5"/></svg>
+      <svg class="sk" viewBox="0 0 36 24"><path d="M17 4v16L5 12zM31 4v16L19 12z"/></svg>
+      <svg class="pp" viewBox="0 0 32 32"><g class="pause"><rect x="7" y="4" width="6" height="24" rx="1.6"/><rect x="19" y="4" width="6" height="24" rx="1.6"/></g><path class="play" d="M9 5.2v21.6c0 1 1.1 1.6 1.9 1.1l16.6-10.8c.8-.5.8-1.7 0-2.2L10.9 4.1C10.1 3.6 9 4.2 9 5.2z"/></svg>
+      <svg class="sk" viewBox="0 0 36 24"><path d="M5 4v16l12-8zM19 4v16l12-8z"/></svg>
+      <svg class="sm" viewBox="0 0 24 24"><path d="M4 11V9.5A2.5 2.5 0 0 1 6.5 7H20M17 4l3 3-3 3M20 13v1.5a2.5 2.5 0 0 1-2.5 2.5H4M7 20l-3-3 3-3"/></svg>
     </div>
   </section>
   <section class="side"><div class="lyr"><div class="lyrlist"></div></div></section>
@@ -182,10 +203,10 @@
       const cols = Object.values(bins).map(b => ({ n: b.n, c: [b.r / b.n / 255, b.g / b.n / 255, b.b / b.n / 255] }))
         .sort((a, b) => b.n - a.n).slice(0, 8).map(o => ({ ...o, h: rgb2hsl(o.c) }));
       const dark = cols.reduce((a, b) => b.h[2] < a.h[2] ? b : a);
-      const base = hsl2rgb([dark.h[0], Math.min(.55, dark.h[1]), .07]);
+      const base = hsl2rgb([dark.h[0], Math.min(.6, dark.h[1]), .14]);
       const vivid = cols.slice().sort((a, b) => b.n * (.35 + b.h[1]) - a.n * (.35 + a.h[1]));
       return { base, orbs: [0, 1, 2, 3, 4].map(i => { const [h, s, l] = vivid[i % vivid.length].h;
-        return hsl2rgb([h, Math.min(1, s * 1.25 + .08), Math.max(.28, Math.min(.52, l * 1.05 + .04))]); }) };
+        return hsl2rgb([h, Math.min(1, s * 1.3 + .1), Math.max(.32, Math.min(.56, l * 1.05 + .06))]); }) };
     } catch (e) { return DEFAULT_PAL; }
   }
   let target = DEFAULT_PAL, shown = JSON.parse(JSON.stringify(DEFAULT_PAL));
@@ -287,9 +308,13 @@
     const list = $(".lyrlist"), els = list.children;
     if (els[lyrIdx]) els[lyrIdx].querySelectorAll(".w").forEach(s => s.style.removeProperty("--p"));
     lyrIdx = i;
-    for (let j = 0; j < els.length; j++) els[j].classList.toggle("on", j === i);
+    for (let j = 0; j < els.length; j++) {                // como Apple: las demás líneas, tenues y desenfocadas
+      const d = Math.abs(j - i);
+      els[j].classList.toggle("on", j === i);
+      els[j].style.setProperty("--bl", d === 0 ? 0 : d === 1 ? 1 : 1.4);
+    }
     const el = els[Math.max(0, i)]; if (!el) return;
-    list.style.transform = `translateY(${Math.round($(".lyr").clientHeight * 0.32 - el.offsetTop)}px)`;
+    list.style.transform = `translateY(${Math.round($(".lyr").clientHeight * 0.35 - el.offsetTop)}px)`;
   }
   // relleno de la línea actual: palabras (--p) o puntos (--d); ~30 veces por segundo
   function fillLine(pos) {
@@ -318,11 +343,11 @@
     if (!r.active) return;
     if (curId !== r.id) {
       curId = r.id; coverTry = 0; coverSrc = r.cover_src; lyrV = r.lyrics_v;
-      $(".title").textContent = r.title || "";
-      $(".artist").textContent = r.artist || "";
-      $(".album").textContent = r.album || "";
+      $(".title .t").textContent = r.title || "";
+      $(".sub").textContent = [r.artist, r.album].filter(Boolean).join(" — ");
       loadCover(r.id); loadLyrics(r.id);
     }
+    $(".title .e").hidden = !r.explicit;
     setMotion(r.motion);
     if (r.lyrics_v && r.lyrics_v !== lyrV) { lyrV = r.lyrics_v; if (lyr.id === r.id) loadLyrics(r.id); }
     if (r.cover_src && r.cover_src !== coverSrc) { coverSrc = r.cover_src; coverTry = 0; loadCover(r.id); }
@@ -342,8 +367,9 @@
       fillLine(pos);
     }
     if (now - uiAt < 100) return; uiAt = now;                          // barra y textos: 10 veces por segundo
-    $(".fill").style.width = dur ? `${Math.min(100, 100 * pos / dur)}%` : "0";
-    $(".pos").textContent = fmt(Math.min(pos, dur || pos)); $(".dur").textContent = fmt(dur);
+    const pct = dur ? `${Math.min(100, 100 * pos / dur)}%` : "0";
+    $(".fill").style.width = pct; $(".knob").style.left = pct;
+    $(".pos").textContent = fmt(Math.min(pos, dur || pos)); $(".rem").textContent = "-" + fmt(Math.max(0, dur - pos));
     if (lyr.plain && lyr.lines.length)                                  // sin tiempos: avanzar proporcional a la canción
       scrollLyrics(dur ? Math.min(lyr.lines.length - 1, Math.floor(lyr.lines.length * pos / dur)) : 0);
   }

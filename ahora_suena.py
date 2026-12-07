@@ -99,6 +99,7 @@ class State:
                 "paused": self.paused,
                 "id": k,
                 "title": m.get("title"), "artist": m.get("artist"), "album": m.get("album"),
+                "explicit": bool(ex.get("explicit")),
                 "pos": round(max(0.0, self.now_pos() + (OFFSET_BT if self.source == "bt" else OFFSET)), 3),
                 "source": self.source,
                 "duration": ex.get("duration") or self.duration or 0,
@@ -234,7 +235,8 @@ def apple_song(meta, length):
             if score > best_score:
                 m = re.search(r"/album/[^/]+/(\d+)", a.get("url", ""))
                 best, best_score = {"song_id": s.get("id"), "album_id": m.group(1) if m else None,
-                                    "duration": a.get("durationInMillis", 0) / 1000}, score
+                                    "duration": a.get("durationInMillis", 0) / 1000,
+                                    "explicit": a.get("contentRating") == "explicit"}, score
         if best and best_score >= 3:
             break
     return best
@@ -312,6 +314,12 @@ def enrich(key, meta, length):
         ex = json.load(open(p))
     except (OSError, ValueError):
         ex = apple_song(meta, length) or {}
+    if ex.get("song_id") and "explicit" not in ex and AM:          # cachés de antes de la etiqueta «E»
+        try:
+            d = AM.api("songs/" + ex["song_id"], AM.get_token(), STOREFRONT)
+            ex["explicit"] = d["data"][0]["attributes"].get("contentRating") == "explicit"
+        except Exception as e:
+            log("explícita:", e)
     with S.lock: S.extra[key] = dict(ex, **{k: v for k, v in S.extra.get(key, {}).items() if k == "lyrics"})
     apple_art(ex)                                             # portada primero: es lo que más se nota
     with S.lock: S.extra[key].update(cover=ex.get("cover"), video=ex.get("video"))
@@ -330,7 +338,7 @@ def enrich(key, meta, length):
         lyr = lrclib(meta, ex.get("duration") or length)
         with S.lock: S.extra[key]["lyrics"] = lyr; S.extra[key]["lyrics_v"] = 1
     try:
-        json.dump({k: ex.get(k) for k in ("song_id", "album_id", "duration")}, open(p, "w"))
+        json.dump({k: ex.get(k) for k in ("song_id", "album_id", "duration", "explicit")}, open(p, "w"))
     except OSError:
         pass
     kind = (f"Apple ({lyr['timing']})" if lyr.get("apple") else
