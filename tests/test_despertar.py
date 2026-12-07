@@ -18,7 +18,8 @@ import ahora_av_bridge as B  # noqa: E402
 MAC = "AA:BB:CC:DD:EE:01"
 ENV = {"AHORA_TV_HOST": "tv.prueba", "AHORA_TV_MAC": "aa:bb:cc:dd:ee:02", "AHORA_SALA_IP": "sala.prueba",
        "AHORA_SALA_MAC": "aa-bb-cc-dd-ee-03", "AHORA_AV_URL": "http://av.prueba/YamahaRemoteControl/ctrl",
-       "AHORA_WOL_BROADCAST": "10.9.9.255", "AHORA_DESPERTAR": "1"}
+       "AHORA_WOL_BROADCAST": "10.9.9.255", "AHORA_DESPERTAR": "1",
+       "AHORA_TV_ENTRADA": ""}   # la entrada de la TV se prueba en test_tv.py (aquí nunca se conecta a la TV real)
 
 
 def status(power):

@@ -91,7 +91,13 @@ buscar si la conexión falla (el AV puede perder el DHCP; mejor una reserva DHCP
 Paquetes mágicos: 6 × FF + 16 × MAC, UDP al broadcast de la LAN (`AHORA_WOL_BROADCAST`), puerto 9, 3 veces.
 Antirrebote: no se repite antes de `AHORA_DESPERTAR_PAUSA` (120 s), compartido entre procesos
 (`$XDG_RUNTIME_DIR/ahora-despertar.json` con candado). `AHORA_DESPERTAR=0` lo apaga. Tras despertar algo, anota
-en el journal cuánto tardó cada equipo en contestar (hasta 90 s). **Las entradas no se tocan** (ver HALLAZGOS).
+en el journal cuánto tardó cada equipo en contestar (hasta 90 s).
+
+**Entrada de la TV** (`ahora_tv.py`, API local de webOS): en cada despertar, en cuanto la TV contesta, la pone en
+`AHORA_TV_ENTRADA` (`HDMI_1`) si no está ya, aunque estuviera encendida en otra cosa. Hace falta **vincular una
+vez** con la TV encendida: `./ahora_tv.py vincular` y aceptar el aviso con el control (la clave queda en
+`~/.local/share/ahora-suena/tv-lg.json`, fuera del repo). Sin vincular no hace nada. `AHORA_TV_APAGAR=1` apaga
+también la TV cuando la sala se apaga sola. La entrada del Yamaha no se toca.
 
 A mano:
 

@@ -13,10 +13,11 @@ Primero comprueba qué ya está encendido y solo despierta lo apagado:
   - PC de la sala: puerto TCP 22 (SSH). Paquete mágico a la MAC del cable (requiere WoL en la BIOS y en la tarjeta).
   - Yamaha: API YNC (Basic_Status). `Power` = Standby → PUT Power On. Solo responde apagado con «Network Standby».
     Su IP se busca por mDNS (anuncio AirPlay del AV; puede perder el DHCP y cambiar) con la de ahora.env de respaldo.
-Las entradas de la TV y del AV no se tocan (ver README, «Encendido automático»).
+La entrada de la TV se pone en AHORA_TV_ENTRADA (HDMI_1) con ahora_tv.py si está vinculada; la del AV no se
+toca (ver README, «Encendido automático»).
 
 Antirrebote: no repite el encendido más de una vez cada AHORA_DESPERTAR_PAUSA segundos (120), compartido entre
-procesos con un archivo con candado. Sin dependencias (solo la biblioteca estándar).
+procesos con un archivo con candado. Solo biblioteca estándar (la entrada de la TV, en ahora_tv.py, usa websockets).
 
 Uso a mano:
   ahora_despertar.py --solo-comprobar     # dice qué está encendido, no manda nada
@@ -316,13 +317,29 @@ def _despertar(origen, solo_comprobar, forzar, verificar):
         hecho.append("av")
     elif est["av_power"] is None and cfg("AHORA_AV_URL"):
         log("AV: no responde la API YNC (¿apagado del todo o sin «Network Standby»?); no se puede encender")
+    tv = tv_entrada_en_hilo(origen)
     if not hecho:
         log("todo estaba encendido: nada que hacer")
-        return est
-    espera = float(verificar if verificar is not None else cfg("AHORA_DESPERTAR_VERIFICAR", "90"))
-    if espera > 0:
-        _verificar(hecho, espera)
+    else:
+        espera = float(verificar if verificar is not None else cfg("AHORA_DESPERTAR_VERIFICAR", "90"))
+        if espera > 0:
+            _verificar(hecho, espera)
+    if tv:
+        tv.join()
     return est
+
+
+def tv_entrada_en_hilo(origen):
+    """Pone la TV en la entrada de la sala (AHORA_TV_ENTRADA) en cuanto su API conteste: ahora_tv.py, que
+    necesita la TV vinculada una vez. Hilo aparte (la TV tarda unos segundos en aceptar órdenes)."""
+    if not cfg("AHORA_TV_HOST") or cfg("AHORA_TV_ENTRADA", "HDMI_1").strip() in ("", "0"):
+        return None
+    try:
+        import ahora_tv
+        return ahora_tv.asegurar_entrada_en_hilo(origen)
+    except Exception as e:  # sin websockets, etc.: el resto del despertar sigue
+        log("TV: no se puede cambiar de entrada:", repr(e))
+        return None
 
 
 def reconectar_tunel():

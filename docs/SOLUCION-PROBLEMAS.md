@@ -150,6 +150,7 @@ Antes, carga [R01](#r01--preparar-el-shell-variables-y-función-sala). Cada coma
 | [S20](#s20--el-túnel-a-la-sala-está-caído) | El túnel a la sala está caído | `curl -s http://127.0.0.1:8790/bt` |
 | [S21](#s21--la-tv-muestra-la-pantalla-de-espera-aunque-suena-música) | La TV muestra la pantalla de espera aunque suena música | `/status` → `active` |
 | [S22](#s22--cambié-el-código-y-no-se-nota) | Cambié el código y no se nota | [R08](#r08--comprobar-que-cada-servicio-corre-el-código-actual) |
+| [S23](#s23--la-tv-no-se-pone-en-la-entrada-de-la-sala) | La TV no se pone en la entrada de la sala | `ahora_tv.py estado` |
 
 ---
 
@@ -1092,6 +1093,30 @@ done
 **Arreglo.** Servicio: R02 `[CORTA LA MÚSICA]` si es el puente o shairport. Sala: copiar el script a
 `~/.local/bin/` y, para el kiosco, R03 opción B; para `ahora-bt`, `systemctl --user restart ahora-bt` en la sala
 (sin iPhone por Bluetooth). Página: R03 opción A.
+
+### S23 — La TV no se pone en la entrada de la sala
+
+**Síntoma.** Al elegir la bocina la TV se enciende, pero se queda en otra entrada o en una app (no en HDMI 1).
+
+**Comprobaciones.**
+
+```sh
+journalctl --user -u ahora-av-bridge -u ahora-airplay1-sala -u ahora-airplay-sala --since -10min | grep 'ahora-tv\|TV'
+cd ~/Projects/ahora-suena && ./ahora_tv.py estado     # con la TV encendida: app en primer plano
+./ahora_tv.py entradas                                # en qué HDMI está conectado el AV
+```
+
+| Salida | Causa |
+|---|---|
+| `TV sin vincular` | Falta la clave (primera vez, o se borró `~/.local/share/ahora-suena/tv-lg.json`) |
+| `la TV rechazó la clave guardada` | La TV se restableció o se borraron sus dispositivos vinculados |
+| `no se pudo poner en HDMI_1 tras 60 s (no contesta)` | La TV no despertó (WoL: «Encender por red» en la TV) o su IP cambió (`AHORA_TV_HOST`) |
+| `estado` da `com.webos.app.hdmi2` cuando se ve la sala | La sala no está en HDMI 1: ajustar `AHORA_TV_ENTRADA` |
+| `ahora_tv no carga` en el doctor | Falta el módulo `websockets` de Python (`pacman -S python-websockets`) |
+
+**Arreglo.** `[FÍSICO → USUARIO]` con la TV encendida, `./ahora_tv.py vincular` y aceptar el aviso con el control
+(una vez). Entrada distinta: `AHORA_TV_ENTRADA=HDMI_2` en `ahora.env` (no requiere reiniciar nada: se lee en cada
+despertar). Para no tocar la entrada: `AHORA_TV_ENTRADA=`.
 
 **Verificación.** R08 sin avisos; sumas iguales.
 

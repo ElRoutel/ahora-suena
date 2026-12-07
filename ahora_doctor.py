@@ -208,7 +208,7 @@ def revisar_pc(inf, env):
     return st_p, st_s
 
 
-def revisar_encendido(inf):
+def revisar_encendido(inf, env=None):
     _, out, _ = run([sys.executable, os.path.join(REPO, "ahora_despertar.py"), "--solo-comprobar", "--json"], 30)
     try:
         j = json.loads(out.strip().splitlines()[-1])
@@ -219,7 +219,25 @@ def revisar_encendido(inf):
         if k in j:
             inf.add("encendido", "info", f"{nombre}: {'encendido' if j[k] else 'apagado'}"
                     + (f" ({j['av_power']})" if k == "av" and j.get("av_power") else ""))
+    revisar_tv(inf, env or {})
     return j
+
+
+def revisar_tv(inf, env):
+    """Solo mira si existe la clave de vinculación (no conecta: conectar a la TV la haría mostrar cosas)."""
+    entrada = env.get("AHORA_TV_ENTRADA", "HDMI_1").strip()
+    if entrada in ("", "0") or not env.get("AHORA_TV_HOST"):
+        return
+    sys.path.insert(0, REPO)
+    try:
+        import ahora_tv
+    except Exception as e:
+        inf.add("encendido", "aviso", f"ahora_tv no carga ({type(e).__name__}): la TV no cambiará de entrada", "S23")
+        return
+    if ahora_tv.vinculada():
+        inf.add("encendido", "ok", "TV vinculada: al despertar se pone en " + entrada.upper())
+    else:
+        inf.add("encendido", "aviso", "TV sin vincular: no cambiará de entrada sola (ahora_tv.py vincular)", "S23")
 
 
 SALA_SCRIPT = r"""
@@ -346,7 +364,7 @@ def main(argv=None):
     env = leer_env()
     inf = Informe()
     revisar_pc(inf, env)
-    enc = revisar_encendido(inf)
+    enc = revisar_encendido(inf, env)
     if not a.sin_sala:
         revisar_sala(inf, env, enc)
     if a.json:

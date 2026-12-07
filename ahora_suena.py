@@ -831,6 +831,12 @@ def sala_auto_apagado():
         if arriba and time.time() - ultimo >= APAGAR_MIN * 60:
             ok, err = apagar_sala()
             log(f"sala: {APAGAR_MIN:g} min sin música → apagada" if ok else f"sala: no se pudo apagar ({err})")
+            if ok and os.environ.get("AHORA_TV_APAGAR", "0") == "1":
+                try:
+                    import ahora_tv
+                    log("TV: apagada" if ahora_tv.apagar_tv() else "TV: no se pudo apagar (¿sin vincular?)")
+                except Exception as e:
+                    log("TV: no se pudo apagar:", repr(e))
             ultimo, arriba_antes = time.time(), False
 
 

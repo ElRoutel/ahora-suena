@@ -356,6 +356,13 @@ de portada en cada monitor.
   virtual las transiciones CSS no se ven a medias).
 - **Apagar la TV** por red requiere vincular la PC con la TV LG (aviso en pantalla, una vez); el AV en Standby no la
   apaga por HDMI-CEC.
+- **Entrada de la TV por la red** — 2026-12-07: la Radeon de la sala no tiene HDMI-CEC (casi ninguna tarjeta de PC),
+  así que la TV no cambia sola a la entrada de la sala. Se usa la API local de webOS (`ahora_tv.py`, websocket 3001
+  cifrado / 3000): `ssap://tv/switchInput` `HDMI_1`, tras comprobar `getForegroundAppInfo` (`com.webos.app.hdmi1`)
+  para no repetir. El registro necesita el manifiesto firmado público de LG (el de aiowebostv); sin firma la TV
+  niega permisos. Con la TV apagada no aparece en la red (ni mDNS, ni SSDP, ni ping): solo despierta con WoL.
+  Pendiente de probar con la TV real: vincular (aviso en pantalla, una vez) y medir cuánto tarda en aceptar
+  `switchInput` tras abrir el puerto (se reintenta hasta 60 s).
 - **Apagar la sala por SSH** pide autenticación de polkit; desde la sesión gráfica sí se puede:
   `dbus-send --session --dest=org.gnome.SessionManager /org/gnome/SessionManager org.gnome.SessionManager.RequestShutdown`.
 - **Ventanas acumuladas del kiosco** — 2026-12-07: matar Brave a la fuerza para recargar la TV hacía que al reabrir
