@@ -50,7 +50,9 @@ OFFSET_AV = float(os.environ.get("AHORA_OFFSET_AV", "-2.0"))    # búfer de AirP
 # puente AirPlay hacia el Yamaha (ahora_av_bridge.py): da la posición real a partir de la sincronía RTP
 BRIDGE_URL = os.environ.get("AHORA_BRIDGE_URL", "http://127.0.0.1:8791/status")
 OFFSET_AVB = float(os.environ.get("AHORA_OFFSET_AVB", "0"))
-AIRPLAY_NAME = os.environ.get("AHORA_AIRPLAY_NAME", "")
+# la bocina que la pantalla recomienda elegir: la del puente al Yamaha (conserva SharePlay y enciende todo)
+AIRPLAY_NAME = (os.environ.get("AHORA_PANTALLA_BOCINA") or os.environ.get("AHORA_BRIDGE_NAME")
+                or os.environ.get("AHORA_AIRPLAY_NAME", ""))
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 CACHE = os.path.expanduser("~/.cache/ahora-suena")
 MACLOCK = os.path.expanduser("~/.config/quickshell/MacLock")
