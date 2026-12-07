@@ -23,6 +23,15 @@ PC 1: ahora_suena.py (:8780)
 SharePlay solo lo ofrece iOS con HomePod, Apple TV, CarPlay o bocinas Bluetooth; por AirPlay a un
 receptor de terceros no aparece (el HomePod/Apple TV reproducen la cola compartida desde la nube).
 
+## Arquitectura
+
+Mapa completo (máquinas, servicios, puertos y flujos de audio, metadata y control):
+
+- [docs/arquitectura.svg](docs/arquitectura.svg) — diagrama gráfico
+- [docs/arquitectura.md](docs/arquitectura.md) — el mismo mapa en Mermaid con la explicación de cada flujo
+
+[![Mapa de arquitectura](docs/arquitectura.svg)](docs/arquitectura.svg)
+
 ## Archivos
 
 | Dónde | Qué |

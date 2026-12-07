@@ -1,0 +1,290 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1100" viewBox="0 0 1800 1100" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', 'Noto Sans', 'DejaVu Sans', sans-serif">
+  <title>Ahora suena — mapa de arquitectura</title>
+  <defs>
+    <filter id="sombra" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="2.2" flood-color="#0F172A" flood-opacity="0.08"/>
+    </filter>
+    <marker id="fin-audio" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#2563EB"/></marker>
+    <marker id="ini-audio" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,1 L1,5 L10,9 z" fill="#2563EB"/></marker>
+    <marker id="fin-meta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#16A34A"/></marker>
+    <marker id="ini-meta" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,1 L1,5 L10,9 z" fill="#16A34A"/></marker>
+    <marker id="fin-ctrl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#9333EA"/></marker>
+    <marker id="ini-ctrl" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,1 L1,5 L10,9 z" fill="#9333EA"/></marker>
+    <marker id="fin-web" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#EA580C"/></marker>
+    <marker id="ini-web" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,1 L1,5 L10,9 z" fill="#EA580C"/></marker>
+    <marker id="fin-ssh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#64748B"/></marker>
+    <marker id="ini-ssh" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,1 L1,5 L10,9 z" fill="#64748B"/></marker>
+    <style>
+      .h1 { font-size: 28px; font-weight: 700; fill: #0F172A; }
+      .h2 { font-size: 14px; fill: #64748B; }
+      .gtitle { font-size: 18px; font-weight: 700; fill: #0F172A; }
+      .gsub { font-size: 12px; fill: #64748B; }
+      .ctitle { font-size: 14px; font-weight: 700; fill: #0F172A; }
+      .ctxt { font-size: 12px; fill: #334155; }
+      .cstrong { font-size: 12px; font-weight: 600; fill: #0F172A; }
+      .cmono { font-size: 11.5px; fill: #475569; font-family: 'SF Mono', 'JetBrains Mono', 'DejaVu Sans Mono', monospace; }
+      .tag { font-size: 11px; font-weight: 600; fill: #475569; }
+      .lbl { font-size: 11.5px; font-weight: 600; paint-order: stroke; stroke: #F8FAFC; stroke-width: 4px; stroke-linejoin: round; }
+      .badge { font-size: 12px; font-weight: 700; fill: #FFFFFF; }
+      .ltxt { font-size: 12.5px; fill: #334155; }
+      .note { font-size: 13px; fill: #3B2F0B; }
+      .notet { font-size: 15px; font-weight: 700; fill: #3B2F0B; }
+    </style>
+  </defs>
+  <rect width="1800" height="1100" fill="#F8FAFC"/>
+  <text x="40" y="48" class="h1">Ahora suena — mapa de arquitectura</text>
+  <text x="40" y="72" class="h2">Del iPhone a la pantalla «Now Playing» de la TV de la sala: rutas de audio, metadata y control</text>
+  <!-- grupo: iPhone -->
+  <rect x="40" y="140" width="300" height="480" rx="22" fill="#EEF2FF" stroke="#D5DAE3" stroke-width="1.2"/>
+  <text x="64" y="172" class="gtitle">iPhone</text>
+  <text x="64" y="191" class="gsub">Apple Music · 4 rutas de salida</text>
+  <!-- grupo: PC 1 -->
+  <rect x="400" y="140" width="680" height="620" rx="22" fill="#F0F9FF" stroke="#D5DAE3" stroke-width="1.2"/>
+  <text x="424" y="172" class="gtitle">PC 1</text>
+  <text x="424" y="191" class="gsub">Linux · servicios de usuario systemd</text>
+  <!-- grupo: PC de la sala -->
+  <rect x="1140" y="140" width="620" height="465" rx="22" fill="#F0FDF4" stroke="#D5DAE3" stroke-width="1.2"/>
+  <text x="1164" y="172" class="gtitle">PC de la sala</text>
+  <text x="1164" y="191" class="gsub">Linux · PipeWire · BlueZ</text>
+  <!-- grupo: Yamaha y TV -->
+  <rect x="1140" y="630" width="620" height="150" rx="22" fill="#FFF7ED" stroke="#D5DAE3" stroke-width="1.2"/>
+  <text x="1164" y="662" class="gtitle">Yamaha y TV</text>
+  <!-- grupo: Nube -->
+  <rect x="620" y="780" width="460" height="100" rx="22" fill="#FAF5FF" stroke="#D5DAE3" stroke-width="1.2"/>
+  <text x="644" y="812" class="gtitle">Nube</text>
+  <rect x="60" y="205" width="260" height="62" rx="12" fill="#FFFFFF" stroke="#D9DEE7" filter="url(#sombra)"/>
+  <circle cx="82" cy="227" r="11" fill="#4F46E5"/>
+  <text x="82" y="231.2" class="badge" text-anchor="middle">a</text>
+  <text x="100" y="231" class="ctitle">Bluetooth → «Sala TV»</text>
+  <text x="100" y="251" class="ctxt">A2DP (audio) + AVRCP (metadata)</text>
+  <rect x="60" y="290" width="260" height="62" rx="12" fill="#FFFFFF" stroke="#D9DEE7" filter="url(#sombra)"/>
+  <circle cx="82" cy="312" r="11" fill="#4F46E5"/>
+  <text x="82" y="316.2" class="badge" text-anchor="middle">b</text>
+  <text x="100" y="316" class="ctitle">AirPlay 2 → «PC 1»</text>
+  <text x="100" y="336" class="ctxt">a shairport-sync (sin SharePlay)</text>
+  <rect x="60" y="420" width="260" height="62" rx="12" fill="#FFFFFF" stroke="#D9DEE7" filter="url(#sombra)"/>
+  <circle cx="82" cy="442" r="11" fill="#4F46E5"/>
+  <text x="82" y="446.2" class="badge" text-anchor="middle">c</text>
+  <text x="100" y="446" class="ctitle">AirPlay 1 → «Sala (Yamaha)»</text>
+  <text x="100" y="466" class="ctxt">el puente de la PC 1 (con SharePlay)</text>
+  <rect x="60" y="530" width="260" height="62" rx="12" fill="#FFFFFF" stroke="#D9DEE7" filter="url(#sombra)"/>
+  <circle cx="82" cy="552" r="11" fill="#94A3B8"/>
+  <text x="82" y="556.2" class="badge" text-anchor="middle">d</text>
+  <text x="100" y="556" class="ctitle">AirPlay directo al Yamaha</text>
+  <text x="100" y="576" class="ctxt">respaldo: posición estimada (YNC)</text>
+  <g class="card">
+    <rect x="430" y="200" width="280" height="140" rx="12" fill="#FFFFFF" stroke="#D9DEE7" filter="url(#sombra)"/>
+    <rect x="430" y="212" width="4" height="116" rx="2" fill="#2563EB"/>
+  </g>
+  <text x="446" y="224" class="ctitle">shairport-sync (AirPlay 2)</text>
+  <text x="446" y="244" class="cmono">ahora-airplay-sala.service</text>
+  <text x="446" y="261" class="ctxt">audio → stdout S16_LE 44.1 kHz</text>
+  <text x="446" y="278" class="ctxt">metadata → MPRIS (D-Bus de sesión)</text>
+  <text x="446" y="295" class="ctxt">alt.: ahora-airplay1-sala.service</text>
+  <text x="446" y="312" class="ctxt">(compilado clásico; tampoco da SharePlay)</text>
+  <g class="card">
+    <rect x="750" y="200" width="300" height="140" rx="12" fill="#FFFFFF" stroke="#D9DEE7" filter="url(#sombra)"/>
+    <rect x="750" y="212" width="4" height="116" rx="2" fill="#64748B"/>
+  </g>
+  <text x="766" y="224" class="ctitle">Conexiones SSH a la sala</text>
+  <text x="766" y="244" class="ctxt">tubería de audio (misma unidad):</text>
+  <text x="766" y="261" class="cmono">stdout | ssh sala ahora-sala-play</text>
+  <text x="766" y="278" class="cmono">ahora-sala-tunnel.service</text>
+  <text x="766" y="295" class="ctxt">-R 8780: la sala abre la página</text>
+  <text x="766" y="312" class="ctxt">-L 8790: la PC 1 lee el Bluetooth</text>
+  <g class="card">
+    <rect x="430" y="370" width="280" height="360" rx="12" fill="#FFFFFF" stroke="#D9DEE7" filter="url(#sombra)"/>
+    <rect x="430" y="382" width="4" height="336" rx="2" fill="#2563EB"/>
+  </g>
+  <text x="446" y="394" class="ctitle">ahora_av_bridge.py</text>
+  <rect x="644" y="380" width="50" height="19" rx="9.5" fill="#F1F5F9"/>
+  <text x="669.0" y="393.5" class="tag" text-anchor="middle">puente</text>
+  <text x="446" y="414" class="cmono">ahora-av-bridge.service</text>
+  <text x="446" y="431" class="ctxt">mDNS (avahi): «Sala (Yamaha)» _raop._tcp</text>
+  <text x="446" y="448" class="ctxt">con el TXT del Yamaha (ft, am, vs…)</text>
+  <text x="446" y="465" class="cstrong">Relé transparente hacia el Yamaha:</text>
+  <text x="446" y="482" class="ctxt">• RTSP TCP :5200 → Yamaha :1024</text>
+  <text x="446" y="499" class="ctxt">• UDP: audio · control · tiempo</text>
+  <text x="446" y="516" class="ctxt">  (reescribe los puertos en SETUP)</text>
+  <text x="446" y="533" class="ctxt">• auth-setup MFi: lo contesta el Yamaha</text>
+  <text x="446" y="550" class="ctxt">  → el iPhone conserva SharePlay</text>
+  <text x="446" y="567" class="cstrong">Lee lo que va en claro:</text>
+  <text x="446" y="584" class="ctxt">• progress (inicio/actual/fin en RTP)</text>
+  <text x="446" y="601" class="ctxt">• DMAP (título, artista, álbum)</text>
+  <text x="446" y="618" class="ctxt">• FLUSH / TEARDOWN (pausa, salto)</text>
+  <text x="446" y="635" class="ctxt">• sincronía ~1 s: RTP que suena ya</text>
+  <text x="446" y="652" class="ctxt">posición = (RTP − inicio) / 44100</text>
+  <text x="446" y="669" class="cmono">HTTP 127.0.0.1:8791/status</text>
+  <g class="card">
+    <rect x="750" y="370" width="300" height="230" rx="12" fill="#FFFFFF" stroke="#D9DEE7" filter="url(#sombra)"/>
+    <rect x="750" y="382" width="4" height="206" rx="2" fill="#16A34A"/>
+  </g>
+  <text x="766" y="394" class="ctitle">ahora_suena.py</text>
+  <rect x="984" y="380" width="50" height="19" rx="9.5" fill="#F1F5F9"/>
+  <text x="1009.0" y="393.5" class="tag" text-anchor="middle">núcleo</text>
+  <text x="766" y="414" class="cmono">ahora-suena.service · 127.0.0.1:8780</text>
+  <text x="766" y="431" class="cstrong">Elige la fuente por prioridad:</text>
+  <text x="766" y="448" class="ctxt">1 bt — :8790 (AVRCP, por el túnel)</text>
+  <text x="766" y="465" class="ctxt">2 airplay — MPRIS de shairport-sync</text>
+  <text x="766" y="482" class="ctxt">3 avb — puente :8791 (posición real)</text>
+  <text x="766" y="499" class="ctxt">4 av — API YNC (posición estimada)</text>
+  <text x="766" y="516" class="cstrong">Enriquece: catálogo Apple, portada alta</text>
+  <text x="766" y="533" class="ctxt">y animada, letra palabra por palabra o</text>
+  <text x="766" y="550" class="ctxt">LRCLIB · caché ~/.cache/ahora-suena</text>
+  <text x="766" y="567" class="cmono">/ /status /cover /motion /lyrics</text>
+  <g class="card">
+    <rect x="750" y="630" width="300" height="115" rx="12" fill="#FFFFFF" stroke="#D9DEE7" filter="url(#sombra)"/>
+    <rect x="750" y="642" width="4" height="91" rx="2" fill="#16A34A"/>
+  </g>
+  <text x="766" y="654" class="ctitle">MacLock (Apple Music)</text>
+  <text x="766" y="674" class="ctxt">applemusic-motion.py: token, búsqueda,</text>
+  <text x="766" y="691" class="ctxt">portadas · applemusic-lyrics.py: TTML</text>
+  <text x="766" y="708" class="ctxt">Brave + extensión v1.3 (Apple Music web):</text>
+  <text x="766" y="725" class="cmono">want/&lt;songId&gt; → lyrics/&lt;songId&gt;.ttml</text>
+  <g class="card">
+    <rect x="1170" y="200" width="270" height="120" rx="12" fill="#FFFFFF" stroke="#D9DEE7" filter="url(#sombra)"/>
+    <rect x="1170" y="212" width="4" height="96" rx="2" fill="#16A34A"/>
+  </g>
+  <text x="1186" y="224" class="ctitle">ahora-bt (bocina «Sala TV»)</text>
+  <text x="1186" y="244" class="cmono">ahora-bt.service</text>
+  <text x="1186" y="261" class="ctxt">BlueZ: agente de emparejamiento</text>
+  <text x="1186" y="278" class="ctxt">AVRCP (org.bluez.MediaPlayer1)</text>
+  <text x="1186" y="295" class="cmono">HTTP 127.0.0.1:8790/bt</text>
+  <g class="card">
+    <rect x="1480" y="200" width="250" height="120" rx="12" fill="#FFFFFF" stroke="#D9DEE7" filter="url(#sombra)"/>
+    <rect x="1480" y="212" width="4" height="96" rx="2" fill="#2563EB"/>
+  </g>
+  <text x="1496" y="224" class="ctitle">PipeWire</text>
+  <text x="1496" y="244" class="ctxt">audio A2DP del Bluetooth</text>
+  <text x="1496" y="261" class="ctxt">+ pacat de ahora-sala-play</text>
+  <text x="1496" y="278" class="ctxt">→ salida por defecto (HDMI)</text>
+  <g class="card">
+    <rect x="1170" y="350" width="270" height="100" rx="12" fill="#FFFFFF" stroke="#D9DEE7" filter="url(#sombra)"/>
+    <rect x="1170" y="362" width="4" height="76" rx="2" fill="#64748B"/>
+  </g>
+  <text x="1186" y="374" class="ctitle">sshd (entrada desde la PC 1)</text>
+  <text x="1186" y="394" class="ctxt">túnel: :8780 ← PC 1 · :8790 → PC 1</text>
+  <text x="1186" y="411" class="ctxt">comando: ahora-sala-play</text>
+  <g class="card">
+    <rect x="1480" y="350" width="250" height="100" rx="12" fill="#FFFFFF" stroke="#D9DEE7" filter="url(#sombra)"/>
+    <rect x="1480" y="362" width="4" height="76" rx="2" fill="#2563EB"/>
+  </g>
+  <text x="1496" y="374" class="ctitle">ahora-sala-play</text>
+  <text x="1496" y="394" class="ctxt">audio crudo por stdin (SSH)</text>
+  <text x="1496" y="411" class="ctxt">búfer anti-cortes 0.3 s → pacat</text>
+  <text x="1496" y="428" class="ctxt">s16le · 44.1 kHz · estéreo</text>
+  <g class="card">
+    <rect x="1170" y="480" width="270" height="105" rx="12" fill="#FFFFFF" stroke="#D9DEE7" filter="url(#sombra)"/>
+    <rect x="1170" y="492" width="4" height="81" rx="2" fill="#EA580C"/>
+  </g>
+  <text x="1186" y="504" class="ctitle">Brave en modo kiosco</text>
+  <text x="1186" y="524" class="ctxt">ahora-sala-kiosk (autostart .desktop)</text>
+  <text x="1186" y="541" class="cmono">http://127.0.0.1:8780/  (túnel)</text>
+  <text x="1186" y="558" class="ctxt">web/index.html · 1080p60</text>
+  <g class="card">
+    <rect x="1480" y="480" width="250" height="105" rx="12" fill="#FFFFFF" stroke="#D9DEE7" filter="url(#sombra)"/>
+    <rect x="1480" y="492" width="4" height="81" rx="2" fill="#EA580C"/>
+  </g>
+  <text x="1496" y="504" class="ctitle">Salida HDMI</text>
+  <text x="1496" y="524" class="ctxt">imagen de Brave + audio</text>
+  <text x="1496" y="541" class="ctxt">de PipeWire</text>
+  <text x="1496" y="558" class="ctxt">HDMI 1.4 → receptor</text>
+  <g class="card">
+    <rect x="1170" y="672" width="270" height="92" rx="12" fill="#FFFFFF" stroke="#D9DEE7" filter="url(#sombra)"/>
+    <rect x="1170" y="684" width="4" height="68" rx="2" fill="#9333EA"/>
+  </g>
+  <text x="1186" y="696" class="ctitle">Receptor Yamaha RX-V477</text>
+  <text x="1186" y="716" class="ctxt">AirPlay 1 certificado (MFi) · RTSP :1024</text>
+  <text x="1186" y="733" class="ctxt">API YNC (HTTP) · bocinas</text>
+  <g class="card">
+    <rect x="1480" y="672" width="250" height="92" rx="12" fill="#FFFFFF" stroke="#D9DEE7" filter="url(#sombra)"/>
+    <rect x="1480" y="684" width="4" height="68" rx="2" fill="#EA580C"/>
+  </g>
+  <text x="1496" y="696" class="ctitle">TV LG</text>
+  <text x="1496" y="716" class="ctxt">pantalla «Now Playing»</text>
+  <text x="1496" y="733" class="ctxt">portada, letra por palabra</text>
+  <rect x="700" y="800" width="200" height="56" rx="12" fill="#FFFFFF" stroke="#D9DEE7" filter="url(#sombra)"/>
+  <text x="716" y="822" class="ctitle">Apple Music</text>
+  <text x="716" y="840" class="ctxt">catálogo, portadas, TTML</text>
+  <rect x="915" y="800" width="150" height="56" rx="12" fill="#FFFFFF" stroke="#D9DEE7" filter="url(#sombra)"/>
+  <text x="931" y="822" class="ctitle">LRCLIB</text>
+  <text x="931" y="840" class="ctxt">letra de respaldo</text>
+  <!-- (a) Bluetooth: sube al corredor superior -->
+  <path d="M320,222 H360 V96 H1690 V200" fill="none" stroke="#2563EB" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#fin-audio)"/>
+  <path d="M320,242 H376 V118 H1400 V200" fill="none" stroke="#16A34A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#fin-meta)"/>
+  <text x="1050" y="90" class="lbl" fill="#2563EB" text-anchor="middle">(a) Bluetooth A2DP — audio</text>
+  <text x="1050" y="134" class="lbl" fill="#16A34A" text-anchor="middle">(a) AVRCP — título, artista, posición</text>
+  <!-- (b) AirPlay 2 -->
+  <path d="M320,321 H430" fill="none" stroke="#2563EB" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#fin-audio)"/>
+  <text x="375" y="314" class="lbl" fill="#2563EB" text-anchor="middle">AirPlay 2</text>
+  <!-- (c) AirPlay 1 hacia el puente -->
+  <path d="M320,451 H430" fill="none" stroke="#2563EB" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#fin-audio)"/>
+  <text x="375" y="444" class="lbl" fill="#2563EB" text-anchor="middle">AirPlay 1</text>
+  <path d="M320,465 H430" fill="none" stroke="#9333EA" stroke-width="1.6" stroke-linejoin="round" stroke-dasharray="7 5" marker-start="url(#ini-ctrl)" marker-end="url(#fin-ctrl)"/>
+  <text x="375" y="482" class="lbl" fill="#9333EA" text-anchor="middle">auth-setup</text>
+  <!-- PC 1 por dentro -->
+  <path d="M710,240 H750" fill="none" stroke="#2563EB" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#fin-audio)"/>
+  <path d="M710,315 H730 V400 H750" fill="none" stroke="#16A34A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#fin-meta)"/>
+  <text x="730" y="360" class="lbl" fill="#16A34A" text-anchor="middle">MPRIS</text>
+  <path d="M710,470 H750" fill="none" stroke="#16A34A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#fin-meta)"/>
+  <text x="730" y="462" class="lbl" fill="#16A34A" text-anchor="middle">:8791</text>
+  <path d="M900,600 V630" fill="none" stroke="#16A34A" stroke-width="2.2" stroke-linejoin="round" marker-start="url(#ini-meta)" marker-end="url(#fin-meta)"/>
+  <text x="915" y="619" class="lbl" fill="#16A34A" text-anchor="start">módulos + TTML</text>
+  <path d="M790,745 V800" fill="none" stroke="#16A34A" stroke-width="2.2" stroke-linejoin="round" marker-start="url(#ini-meta)" marker-end="url(#fin-meta)"/>
+  <text x="800" y="772" class="lbl" fill="#16A34A" text-anchor="start">API Apple Music</text>
+  <path d="M1050,580 H1066 V786 H990 V800" fill="none" stroke="#16A34A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#fin-meta)"/>
+  <text x="1060" y="778" class="lbl" fill="#16A34A" text-anchor="end">LRCLIB</text>
+  <!-- SSH de la PC 1 a la sala -->
+  <path d="M900,340 V370" fill="none" stroke="#64748B" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="7 5" marker-start="url(#ini-ssh)" marker-end="url(#fin-ssh)"/>
+  <text x="912" y="359" class="lbl" fill="#64748B" text-anchor="start">:8780 sale · :8790 entra</text>
+  <path d="M1050,240 H1096 V380 H1170" fill="none" stroke="#2563EB" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#fin-audio)"/>
+  <text x="1135" y="373" class="lbl" fill="#2563EB" text-anchor="middle">audio</text>
+  <path d="M1050,290 H1078 V420 H1170" fill="none" stroke="#64748B" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="7 5" marker-start="url(#ini-ssh)" marker-end="url(#fin-ssh)"/>
+  <text x="1135" y="413" class="lbl" fill="#64748B" text-anchor="middle">túnel</text>
+  <!-- dentro de la sala -->
+  <path d="M1300,320 V350" fill="none" stroke="#16A34A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#fin-meta)"/>
+  <text x="1310" y="339" class="lbl" fill="#16A34A" text-anchor="start">:8790</text>
+  <path d="M1440,400 H1480" fill="none" stroke="#2563EB" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#fin-audio)"/>
+  <path d="M1300,450 V480" fill="none" stroke="#EA580C" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#fin-web)"/>
+  <text x="1310" y="469" class="lbl" fill="#EA580C" text-anchor="start">:8780 página</text>
+  <path d="M1605,350 V320" fill="none" stroke="#2563EB" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#fin-audio)"/>
+  <text x="1615" y="339" class="lbl" fill="#2563EB" text-anchor="start">pacat</text>
+  <path d="M1730,260 H1748 V532 H1730" fill="none" stroke="#2563EB" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#fin-audio)"/>
+  <path d="M1440,532 H1480" fill="none" stroke="#EA580C" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#fin-web)"/>
+  <path d="M1530,585 V616 H1305 V672" fill="none" stroke="#EA580C" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#fin-web)"/>
+  <text x="1420" y="611" class="lbl" fill="#EA580C" text-anchor="middle">HDMI (imagen + audio)</text>
+  <path d="M1440,710 H1480" fill="none" stroke="#EA580C" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#fin-web)"/>
+  <text x="1460" y="702" class="lbl" fill="#EA580C" text-anchor="middle">HDMI</text>
+  <!-- control/relé hacia el Yamaha -->
+  <path d="M1050,560 H1104 V690 H1170" fill="none" stroke="#9333EA" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="7 5" marker-end="url(#fin-ctrl)"/>
+  <text x="1108" y="622" class="lbl" fill="#9333EA" text-anchor="start">YNC</text>
+  <path d="M570,730 V900 H1120 V745 H1170" fill="none" stroke="#2563EB" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#fin-audio)"/>
+  <path d="M584,730 V890 H1110 V728 H1170" fill="none" stroke="#9333EA" stroke-width="1.6" stroke-linejoin="round" stroke-dasharray="7 5" marker-start="url(#ini-ctrl)" marker-end="url(#fin-ctrl)"/>
+  <text x="850" y="918" class="lbl" fill="#2563EB" text-anchor="middle">(c) relé: RTSP TCP + UDP audio/control/tiempo → Yamaha :1024 · auth-setup MFi lo contesta el Yamaha</text>
+  <!-- leyenda -->
+  <rect x="40" y="650" width="300" height="230" rx="16" fill="#FFFFFF" stroke="#D5DAE3"/>
+  <text x="60" y="678" class="ctitle">Leyenda</text>
+  <path d="M60,704 H110" stroke="#2563EB" stroke-width="2.4" marker-end="url(#fin-audio)"/>
+  <text x="124" y="708" class="ltxt">Audio</text>
+  <path d="M60,730 H110" stroke="#16A34A" stroke-width="2.4" marker-end="url(#fin-meta)"/>
+  <text x="124" y="734" class="ltxt">Metadata / estado (HTTP, D-Bus)</text>
+  <path d="M60,756 H110" stroke="#9333EA" stroke-width="2.4" stroke-dasharray="7 5" marker-end="url(#fin-ctrl)"/>
+  <text x="124" y="760" class="ltxt">Control y autenticación</text>
+  <path d="M60,782 H110" stroke="#EA580C" stroke-width="2.4" marker-end="url(#fin-web)"/>
+  <text x="124" y="786" class="ltxt">Página web / imagen (HDMI)</text>
+  <path d="M60,808 H110" stroke="#64748B" stroke-width="2.4" stroke-dasharray="7 5" marker-end="url(#fin-ssh)"/>
+  <text x="124" y="812" class="ltxt">Túnel SSH (puertos reenviados)</text>
+  <circle cx="71" cy="840" r="11" fill="#4F46E5"/>
+  <text x="71" y="844.2" class="badge" text-anchor="middle">a</text>
+  <text x="90" y="844" class="ltxt">rutas del iPhone (a–d)</text>
+  <rect x="60" y="858" width="50" height="16" rx="5" fill="#F1F5F9"/>
+  <text x="85" y="870" class="tag" text-anchor="middle">x.service</text>
+  <text x="124" y="870" class="ltxt">servicio de usuario systemd</text>
+  <!-- nota: regla de SharePlay -->
+  <rect x="40" y="940" width="1720" height="140" rx="16" fill="#FEF9C3" stroke="#EAB308" stroke-width="1.2"/>
+  <text x="64" y="968" class="notet">Regla de SharePlay (Apple Music en iOS)</text>
+  <text x="64" y="994" class="note">• El iPhone solo ofrece SharePlay con receptores certificados MFi (HomePod, Apple TV, CarPlay, AirPlay 1 certificado como el Yamaha) o con bocinas Bluetooth.</text>
+  <text x="64" y="1015" class="note">• Con AirPlay a un receptor de terceros (shairport-sync, en AirPlay 2 o en modo clásico) no aparece: la ruta (b) funciona, pero sin SharePlay.</text>
+  <text x="64" y="1036" class="note">• Por eso el puente (c) no responde la autenticación: reenvía el auth-setup MFi al Yamaha y solo lee lo que va en claro. No se imita ni se salta la autenticación de Apple.</text>
+  <text x="64" y="1057" class="note">• Rutas con SharePlay: (a) Bluetooth «Sala TV», (c) puente «Sala (Yamaha)» y (d) AirPlay directo al Yamaha.</text>
+</svg>
