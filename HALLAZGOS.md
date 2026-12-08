@@ -384,6 +384,77 @@ de portada en cada monitor.
 
 ---
 
+## Efectos estilo Apple Music y margen de la sala (2026-12-07)
+
+**Qué hay** (`web/index.html`, apagado por defecto; la TV no cambia hasta poner la bandera en la URL del kiosco):
+`?fx=2` = los tres; sueltos `?fx=muelle,crece,brillo`; `?fx=1` sigue siendo el desenfoque (se pueden juntar: `?fx=1,2`).
+- **muelle**: al cambiar de línea la lista salta sin transición y cada línea visible (3 arriba, 9 abajo) arranca
+  desplazada lo que saltó y vuelve con un resorte amortiguado (z = 0.62, 1.4 Hz: se pasa ~8 % y se asienta en
+  ~1.1 s), escalonado 45 ms por línea desde la anterior a la actual (tope 8). Web Animations sobre `transform` con
+  fotogramas precalculados (sin `linear()`), así que lo anima el compositor sin repintar. Si llega otro cambio a
+  medio camino, cada línea parte desde donde iba (no da tirones).
+- **crece**: palabras (grupo `.wd`, no sílabas sueltas) que duran ≥ 0.9 s: `scale` hasta 1.07 mientras se llenan
+  (curva suave) y vuelven en 0.5 s al terminar. Se calcula con la posición de la canción (`--g` en `fillLine`, ~30/s),
+  así que respeta pausas y saltos.
+- **brillo**: las mismas palabras: copia del texto en `::after` (transparente, `text-shadow` fijo) detrás de la
+  palabra, en capa propia (`will-change: opacity`) y solo se anima su opacidad con `--g`. El desenfoque de la sombra
+  se dibuja una vez. Con la bandera, el recorte de `.lyr` se abre 3u a la izquierda para que el halo de la primera
+  palabra no se corte (sin la bandera, la maqueta es idéntica: medido, la línea empieza en x = 960 en ambos casos).
+- Cálculos puros en el bloque `FX` (entre marcas `---8<---`), probados con node en `tests/test_efectos.py`.
+
+**CPU de la sala**: AMD PRO A8-8650B (Godavari/Kaveri, 4 núcleos, 3.2 GHz, GPU integrada Radeon R7 con driver
+`radeon`), 3.3 GB de RAM. Temperatura (`k10temp`/`radeon`/`acpitz`): 38–44 °C en todas las pruebas; las RPM del
+ventilador no se exponen.
+
+**Base real (kiosco sin tocar, música real, /proc/stat)**: canción **sin** portada animada: 9.8 % del CPU total
+(Brave del kiosco 30 % de un núcleo: renderer 13.5 + GPU 14.5; Xorg 6 %). Canción **con** portada animada:
+33.5 % total (renderer 87–135 % de un núcleo, GPU 29 %). Margen con la página actual: ~90 % libre sin video,
+~65 % con video.
+
+**Portada animada decodificada por software** — causa del renderer al 87–135 %: Brave (Flatpak) usa
+`FFmpegVideoDecoder` (`kIsPlatformVideoDecoder: false`) para el MP4 H.264 High 1080×1080 a 30 fps; solo el video
+cuesta ~66–69 % de un núcleo. En el Flatpak `vaInitialize` falla con `radeonsi_drv_video.so … init failed /
+resource allocation failed`, aunque el driver está en el runtime (`org.freedesktop.Platform.GL.default` 25.08) y en
+el sistema `vainfo` sí funciona (Mesa 25.2.8, radeonsi sobre `radeon`, H.264 VLD). No es el sandbox de la GPU
+(igual con `--disable-gpu-sandbox`), ni `LIBVA_DRIVER_NAME=radeonsi`, ni `VaapiIgnoreDriverChecks`. Probado en una
+instancia aparte, sin tocar el kiosco. Opciones (sin probar): Brave/Chromium nativo (.deb, usa el Mesa del sistema;
+`[SUDO → USUARIO]`), volver a `amdgpu` (arranque ~11 s más lento) o servir la portada animada reducida (p. ej.
+540×540: ~¼ del costo de decodificar).
+
+**Cómo se midió** (sin tocar el kiosco: el usuario estaba viendo la TV con música): en la sala, servidor falso en
+otro puerto (canción de 900 s con letra palabra por palabra; modo estrés: 2 palabras sostenidas por línea y línea
+cada ~2.5 s) y un segundo Brave Flatpak **sin ventana** (`--headless=new` con `DISPLAY=:0`, perfil aparte, CDP solo
+en 127.0.0.1) con las mismas banderas del kiosco: usa la Radeon (ANGLE radeonsi, WebGL y composición por hardware;
+sin `DISPLAY` no hay WebGL y no sirve). CPU por proceso según el `--user-data-dir` de cada proceso (el Flatpak
+cuelga los renderers de otro zygote: por árbol de procesos no aparecen). Escenarios intercalados en rondas (20 s
+cada uno) para que el vaivén del kiosco afecte a todos por igual; se descartaron dos ventanas que se pisaron con
+otra prueba. Cuadros: traza CDP (`PipelineReporter`) y contador de `requestAnimationFrame`.
+
+| Escenario (instancia de prueba) | Normal: renderer + GPU (% de 1 núcleo) | Estrés: renderer + GPU | CPU total sala (estrés) |
+|---|---|---|---|
+| base (página actual) | 77 (28 + 46) | 77 (29 + 45) | 33.9 % |
+| muelle | 78.5 (+1.5) | 81 (+3.5) | 34.8 % |
+| crece | 77 (+0) | 80 (+3) | 34.7 % |
+| brillo (capa + opacidad) | 77.5 (+0.5) | 87 (+10; renderer +4.5, GPU +5) | 35.2 % |
+| todos (`?fx=2`) | 81 (+3.5) | 86 (+9) | 37.1 % |
+| brillo «caro» (`text-shadow` animado) | 82 (+5) | 90 (+13; renderer +9.5) | 37.1 % |
+
+(La base de la instancia de prueba sale más alta que el kiosco solo porque las dos páginas comparten la GPU y el
+servidor falso tiene letra todo el tiempo; lo que vale es la diferencia contra su base.) El CPU total incluye el
+kiosco con música real. En «normal» las palabras sostenidas están activas ~25 % del tiempo; en estrés ~80 %.
+
+- **Cuadros**: en la PC principal la misma instancia sin ventana da 60 cuadros/s sin perder ninguno. En la sala, con
+  el kiosco dibujando a la vez, la de prueba da ~38–40 rAF/s y ~35–40 % de cuadros perdidos **en todos los
+  escenarios por igual** (base incluida): el límite ahí es compartir la GPU entre dos páginas, no los efectos.
+  **Pendiente**: medir los cuadros del kiosco mismo con `?fx=2` (necesita relanzarlo con CDP sin música, o verlo
+  en la TV).
+- El brillo «caro» (sombra animada sin capa) cuesta el doble de renderer que el de capa (+9.5 contra +4.5 puntos en
+  estrés): se queda el de capa. El de capa sube la GPU ~5 puntos en estrés (composición de las capas extra).
+- Con todo activado en el peor caso la sala pasa de ~34 % a ~37 % del CPU total (4 núcleos): caben los tres. Lo
+  que de verdad carga la sala es la portada animada por software (~1 núcleo), no los efectos.
+
+---
+
 ## Herramientas y trampas
 
 - `pgrep -f` / `pkill -f` con un patrón que también aparece en la línea de comandos propia (por SSH o en el mismo

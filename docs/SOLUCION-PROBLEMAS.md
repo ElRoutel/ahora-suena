@@ -800,6 +800,7 @@ EOF
 | `modo=3840x2160 hz=30…` | 4K a 30 Hz: el HDMI 1.4 de la sala no da 4K60 |
 | `ahora-sala.env` con `AHORA_MODE=3840x2160` | Alguien lo pidió así |
 | `--app=…?fx=1` | Desenfoque activado: es caro para el CPU de la sala |
+| `--app=…?fx=2` (o `muelle`, `crece`, `brillo`) | Efectos estilo Apple Music: medidos baratos (+3 puntos del CPU total en el peor caso); quítalos para descartar |
 | 1080p60 y CPU alto | → [S15](#s15--ventilador-ruidoso-o-cpu-alto-en-la-sala) |
 
 **Arreglo.**
@@ -831,6 +832,7 @@ Valores de referencia medidos (2026-12-07): en espera ~11 % del CPU total; con m
 |---|---|
 | Total > 30 % y varios procesos de Brave arriba | Varias ventanas o dos bucles → S13 |
 | `--app=…?fx=1` | Desenfoque activado |
+| Renderer de Brave ~90–135 % con la canción actual | Portada animada decodificada por software (VA-API falla dentro del Flatpak): HALLAZGOS › Efectos estilo Apple Music |
 | `modulo=amdgpu` (S13) | Driver lento, sin la aceleración esperada |
 | Otro proceso arriba (no Brave ni Xorg) | Algo ajeno al proyecto: díselo al usuario |
 
