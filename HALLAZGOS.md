@@ -507,4 +507,11 @@ kiosco con música real. En «normal» las palabras sostenidas están activas ~2
   IP fija. No coincide con ninguna orden nuestra (solo se recargó el kiosco de la sala, que no habla con el AV). Con
   IP fija un equipo no debería caer a link-local: o la IP fija no quedó guardada (DHCP sigue en On) o el AV se
   reinició y su red arrancó antes que el router respondiera. Pendiente revisar en el AV: Setup → Network → DHCP.
+- **Red de respaldo link-local en la PC 1** — 2026-12-07 21:40: el menú del RX-V477 no deja editar la IP fija (al
+  ponerla fija se va a otro segmento), así que el AV sigue con DHCP y, si el router no contesta a tiempo, cae a
+  169.254. Arreglo en la PC 1: `nmcli con mod "Wired connection 2" ipv4.link-local enabled` + `nmcli dev reapply
+  enp2s0` (sudo; sin cortar la conexión). La PC tiene ahora también una dirección 169.254.x/16 con su ruta, así que
+  el puente y `ahora_despertar` (que ya siguen la IP del AV por mDNS) llegan al AV aunque caiga a link-local. El
+  iPhone no se entera: habla con el puente. Tras esto el AV volvió solo a <IP_DEL_AV> (YNC `Network/Info`: puerta
+  y DNS <IP_DEL_ROUTER>). Pendiente: reserva DHCP para la MAC del AV en el router (lo más limpio).
 
