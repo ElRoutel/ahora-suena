@@ -477,3 +477,11 @@ kiosco con música real. En «normal» las palabras sostenidas están activas ~2
   se abre 5u a la derecha (y 3u a la izquierda, como ya se hacía para el halo) con `crece` o `brillo`; el texto no
   se mueve porque la lista se mete lo mismo hacia dentro.
 
+- **Letras estilo Apple en proyectos abiertos** — 2026-12-07: informe en `docs/letras-estilo-apple.md` (AMLL,
+  beautiful-lyrics, spicy-lyrics, better-lyrics/braccato, Cider, amlv). Lo que más nos falta: desplazamiento
+  **anticipado** (spicy/braccato empiezan 0.5–0.75 s antes de la línea; nosotros 0.12 s), resorte más firme
+  (AMLL: ~2.1–2.4 Hz, ζ ≈ 1.1 en reproducción; el nuestro 1.1 Hz tarda ~1.1 s), borde de relleno continuo de ancho
+  fijo en em a lo largo de la línea, escala 0.95–0.97 de las líneas inactivas, voces de fondo que solo aparecen con
+  su línea. Para la sala: braccato (MIT) rellena moviendo solo capas (`translate`, sin repintar) y spicy/beautiful
+  desenfocan con `text-shadow` en vez de `filter` — ambos a medir antes de activar. AMLL/spicy/Cider son AGPL y
+  better-lyrics GPL: solo técnica, no código.
