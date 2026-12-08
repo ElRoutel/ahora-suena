@@ -495,3 +495,10 @@ kiosco con música real. En «normal» las palabras sostenidas están activas ~2
 
 - **Confirmado en la TV** — 2026-12-07: el usuario ve la letra con `?fx=2` (anticipado, resorte firme, borde fijo,
   escala) «muy al estilo verdadero de iOS / macOS». Queda como configuración del kiosco.
+- **Puntos de interludio estilo Apple** — 2026-12-07 (técnica de AMLL `interlude-dots.ts`, sin copiar código): entran
+  escalonados 80 ms (0.75 s, desde escala 0), se encienden uno tras otro 0.25 → 0.95 hasta 0.75 s antes del final,
+  respiran con periodo de 4 s (antes 2.4 s), y en los últimos 0.75 s se inflan a 1.15 y se van (escala 0) justo
+  cuando llega la línea siguiente (el adelanto de esa línea es el hueco de 0.3 s). Fuera de su momento no se ven
+  (antes quedaban tenues en las líneas pasadas). En dueto van del lado de la voz que sigue. Umbral sin cambios
+  (4.5 s; AMLL usa 7 s). Comprobado en Chromium con la intro de la canción falsa, sin errores.
+

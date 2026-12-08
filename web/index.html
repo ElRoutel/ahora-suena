@@ -115,12 +115,25 @@
     transition: opacity .2s linear; }
   .ln .bgv { display: block; font-size: .62em; font-weight: 650; opacity: .7; margin-top: calc(var(--u) * .6); }
   body.words .ln .bgv .w { --p: 0; }
-  /* silencio instrumental: tres puntos que se encienden y «respiran» */
+  /* silencio instrumental: tres puntos como Apple (AMLL interlude-dots): entran escalonados 80 ms, se encienden uno
+     tras otro (0.25 → 0.95), respiran con periodo de 4 s y, en los últimos 0.75 s, se inflan un poco y se van antes
+     de la línea siguiente. En dueto, del lado de la voz que sigue. Solo `scale`/`opacity`/`transform`: compositor */
   .ln.dots { display: flex; gap: calc(var(--u) * 1); padding: calc(var(--u) * 3.4) 0 calc(var(--u) * 3.4) calc(var(--u) * .2); }
+  .ln.dots.r { justify-content: flex-end; padding: calc(var(--u) * 3.4) calc(var(--u) * .2) calc(var(--u) * 3.4) 0; }
   .ln.dots i { width: calc(var(--u) * 1.15); height: calc(var(--u) * 1.15); border-radius: 50%; background: #fff;
-    opacity: calc(.35 + .65 * var(--d, 0)); transform: scale(calc(.85 + .25 * var(--d, 0))); }
-  .ln.dots.on { animation: breathe 2.4s ease-in-out infinite; transform-origin: 0 50%; }
+    opacity: calc(.25 + .7 * var(--d, 0)); transform: scale(calc(.85 + .25 * var(--d, 0))); }
+  .ln.dots.on { animation: breathe 4s ease-in-out infinite; transform-origin: 0 50%; }
+  .ln.dots.r.on { transform-origin: 100% 50%; }
+  .ln.dots.on i { animation: punto-entra .75s cubic-bezier(.2,.8,.2,1) backwards; }
+  .ln.dots.on i:nth-child(2) { animation-delay: 80ms; }
+  .ln.dots.on i:nth-child(3) { animation-delay: 160ms; }
+  /* fuera de su momento (antes o después) los puntos no se ven, como en Apple: el hueco queda vacío */
+  .ln.dots:not(.on) i { opacity: 0; scale: 0; }
+  .ln.dots.on.sale { animation: none; }
+  .ln.dots.on.sale i { animation: punto-sale .75s cubic-bezier(.4,0,.6,1) forwards; }
   @keyframes breathe { 50% { transform: scale(1.1); } }
+  @keyframes punto-entra { from { scale: 0; opacity: 0; } }
+  @keyframes punto-sale { 30% { scale: 1.15; } 100% { scale: 0; opacity: 0; } }
 
   .idle { position: absolute; inset: 0; display: none; place-content: center; text-align: center; gap: calc(var(--u) * 2.5);
     text-shadow: 0 1px calc(var(--u) * .6) rgba(0,0,0,.25); }
@@ -472,11 +485,11 @@
     }
     if (!lyr.plain && lines.length) {                       // silencios largos (intro e instrumentales) → «• • •»
       const out = [];
-      if (lines[0].t > GAP) out.push({ t: 0, e: lines[0].t - 0.3, dots: true });
+      if (lines[0].t > GAP) out.push({ t: 0, e: lines[0].t - 0.3, dots: true, r: lines[0].r });
       lines.forEach((l, i) => {
         out.push(l);
         const nx = lines[i + 1];
-        if (nx && nx.t - (l.e || l.t) > GAP) out.push({ t: l.e, e: nx.t - 0.3, dots: true });
+        if (nx && nx.t - (l.e || l.t) > GAP) out.push({ t: l.e, e: nx.t - 0.3, dots: true, r: nx.r });   // del lado de la voz que sigue
       });
       lines = out;
     }
@@ -573,8 +586,9 @@
     if (!l || !el) return;
     const k = (t, e) => Math.max(0, Math.min(1, (pos - t) / Math.max(0.05, e - t)));
     if (l.dots) {
-      const p = k(l.t, l.e);
+      const p = k(l.t, l.e - 0.75);                          // se llenan antes de despedirse
       [...el.children].forEach((d, i) => d.style.setProperty("--d", Math.max(0, Math.min(1, p * 3 - i)).toFixed(3)));
+      el.classList.toggle("sale", pos >= l.e - 0.75);
     } else if (l.w && l.w.length) {
       const spans = el.querySelectorAll(":scope > .wd > .w");
       l.w.forEach((w, i) => spans[i] && spans[i].style.setProperty("--p", FX.relleno(pos, w.t, w.e).toFixed(3)));
