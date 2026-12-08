@@ -33,8 +33,8 @@ class Efectos(unittest.TestCase):
         n = r["n"]
         self.assertEqual(n[0], 1)
         self.assertEqual(n[-1], 0)
-        self.assertLess(min(n), -0.04)               # se pasa (rebote) …
-        self.assertGreater(min(n), -0.15)            # … pero poco
+        self.assertLess(min(n), -0.005)              # se pasa (asentamiento) …
+        self.assertGreater(min(n), -0.03)            # … apenas (0.62 daba −8 %: exagerado en la TV)
         self.assertTrue(800 <= r["dur"] <= 1400, r["dur"])
         self.assertTrue(all(abs(x) < 0.02 for x in n[-8:]))
 
@@ -45,9 +45,9 @@ class Efectos(unittest.TestCase):
     def test_retraso_escalonado(self):
         d = js("[0,1,2,3,4,5,6,20].map(j => FX.retraso(j, 3))")
         self.assertEqual(d[:3], [0, 0, 0])            # las de arriba salen juntas
-        self.assertEqual(d[3], 45)                     # la actual
-        self.assertEqual(d[4:7], [90, 135, 180])       # las de abajo, cada vez más tarde
-        self.assertEqual(d[7], 360)                    # con tope
+        self.assertEqual(d[3], 30)                     # la actual
+        self.assertEqual(d[4:7], [60, 90, 120])        # las de abajo, cada vez más tarde
+        self.assertEqual(d[7], 180)                    # con tope
 
     def test_palabra_larga(self):
         self.assertEqual(js("[FX.esLarga(10, 10.5), FX.esLarga(10, 10.9), FX.esLarga(3, 5)]"), [False, True, True])

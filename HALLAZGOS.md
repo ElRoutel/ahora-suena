@@ -464,3 +464,12 @@ kiosco con música real. En «normal» las palabras sostenidas están activas ~2
 - En la PC 1, `install` es un alias de `paru -S`: para copiar binarios usar `cp` + `chmod`.
 - Vista previa sin iPhone: un proxy que reenvía todo al servidor y cambia `/status` (`paused=false`, posición que
   avanza) + Chromium sin ventana controlado por CDP para las capturas.
+
+- **Muelle de la letra corregido** — 2026-12-07: en la TV el rebote se veía exagerado y «no seguía el desplazamiento».
+  Tres causas: (1) cada línea arrancaba desplazada `+d` en vez de `−d`: saltaba al lado contrario y se movía contra
+  la lista (medido en Chromium: la línea pasaba de 348 px a 116 px en el primer cuadro y luego bajaba a 231);
+  (2) amortiguación 0.62 → se pasaba ~8 % y oscilaba; ahora 0.8 / 1.1 Hz: se pasa ~1.5 % (1 px en una línea);
+  (3) solo se animaban las líneas i−3…i+9: las demás visibles saltaban de golpe; ahora todas las que se ven antes o
+  después. Saltos grandes (adelantar/retroceder, > 60 % del alto) van sin resorte, con el deslizamiento normal.
+  Escalonado 30 ms por línea (tope 6). Medido tras el arreglo: arranca en 348, llega a 231, mínimo 230.
+

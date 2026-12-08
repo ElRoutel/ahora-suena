@@ -180,9 +180,10 @@
   // ---8<--- FX (sin DOM: lo prueba tests/test_efectos.py con node) ---
   const FX = (() => {
     const LARGA = 0.9;                       // s: palabra sostenida a partir de aquí (crece y brilla)
-    // muelle amortiguado que va de 1 a 0 (z < 1 rebota: con 0.62 se pasa ~8 % y vuelve); muestras cada `paso` s
-    // hasta que la envolvente baja de `tol`. Se usa como fotogramas de Web Animations (interpolación lineal)
-    function resorte(z = 0.62, f = 1.4, paso = 1 / 40, tol = 0.004) {
+    // muelle amortiguado que va de 1 a 0 (z < 1 rebota: con 0.8 se pasa ~1.5 %, un asentamiento apenas visible;
+    // con 0.62 se pasaba ~8 % y se veía exagerado); muestras cada `paso` s hasta que la envolvente baja de `tol`.
+    // Se usa como fotogramas de Web Animations (interpolación lineal)
+    function resorte(z = 0.8, f = 1.1, paso = 1 / 40, tol = 0.004) {
       const w = 2 * Math.PI * f, wd = w * Math.sqrt(1 - z * z), k = z * w / wd, n = [];
       for (let t = 0; ; t += paso) {
         n.push(Math.exp(-z * w * t) * (Math.cos(wd * t) + k * Math.sin(wd * t)));
@@ -192,7 +193,7 @@
       return { n, dur: Math.round((n.length - 1) * paso * 1000) };
     }
     // escalonado: las de arriba salen juntas, la actual y las de abajo arrancan cada vez un poco después
-    const retraso = (j, i, ms = 45, max = 8) => Math.min(max, Math.max(0, j - i + 1)) * ms;
+    const retraso = (j, i, ms = 30, max = 6) => Math.min(max, Math.max(0, j - i + 1)) * ms;
     const esLarga = (t, e) => e - t >= LARGA;
     // énfasis de una palabra sostenida en `pos`: sube mientras se llena (0→1) y vuelve en 0.5 s al terminar
     function envolvente(pos, t, e, baja = 0.5) {
@@ -494,8 +495,14 @@
       els[j].style.setProperty("--bl", d === 0 ? 0 : d === 1 ? 1 : 1.4);
     }
     const el = els[Math.max(0, i)]; if (!el) return;
-    const y = Math.round($(".lyr").clientHeight * 0.35 - el.offsetTop);
-    if (FXON.has("muelle") && lyrY !== null && y !== lyrY) muelle(els, i, y - lyrY);
+    const H = $(".lyr").clientHeight, y = Math.round(H * 0.35 - el.offsetTop);
+    if (FXON.has("muelle") && lyrY !== null && y !== lyrY) {
+      // salto grande (adelantar/retroceder): sin resorte, deslizamiento normal de la lista
+      const grande = Math.abs(y - lyrY) > H * 0.6;
+      list.style.transition = grande ? "transform .8s var(--ease)" : "none";
+      if (grande) { for (const e of moviendo) e._muelle && e._muelle.cancel(); moviendo.clear(); }
+      else muelle(els, i, y - lyrY, y, H);
+    }
     list.style.transform = `translateY(${y}px)`; lyrY = y;
   }
   // ?fx=muelle: la lista salta a su sitio nuevo y cada línea visible arranca desplazada lo que saltó y vuelve con el
@@ -503,16 +510,22 @@
   let lyrY = null;
   const RES = FX.resorte(), moviendo = new Set();
   const despl = e => { const m = getComputedStyle(e).transform.match(/matrix\(([^)]+)\)/); return m ? +m[1].split(",")[5] : 0; };
-  function muelle(els, i, d) {
-    const desde = Math.max(0, i - 3), hasta = Math.min(els.length - 1, i + 9), y0 = new Map();
-    for (const e of moviendo) { const ix = [].indexOf.call(els, e); if (ix >= desde && ix <= hasta) y0.set(e, despl(e)); }
+  function muelle(els, i, d, y, H) {
+    const y0 = new Map();
+    for (const e of moviendo) y0.set(e, despl(e));
     for (const a of [...moviendo].map(e => e._muelle)) a && a.cancel();
     moviendo.clear();
-    for (let j = desde; j <= hasta; j++) {
-      const e = els[j], ini = d + (y0.get(e) || 0);
+    // todas las líneas que se ven antes o después del salto (antes solo i-3…i+9: las demás saltaban de golpe)
+    for (let j = 0; j < els.length; j++) {
+      // arranca donde se veía antes del salto: la lista ya bajó/subió d, así que la línea parte de −d (más lo
+      // que le faltaba si seguía moviéndose). Con +d iba al revés del desplazamiento.
+      const e = els[j], top = e.offsetTop + y, ini = -d + (y0.get(e) || 0);
+      if (top + e.offsetHeight < -H * 0.2 && top + ini + e.offsetHeight < -H * 0.2) continue;
+      if (top > H * 1.2 && top + ini > H * 1.2) continue;
       if (Math.abs(ini) < 1) continue;
+      // composite add: se suma a la transformación propia de la línea (p. ej. la respiración de los puntos)
       const a = e.animate(RES.n.map(x => ({ transform: `translateY(${(x * ini).toFixed(1)}px)` })),
-        { duration: RES.dur, delay: FX.retraso(j, i), fill: "backwards", easing: "linear" });
+        { duration: RES.dur, delay: FX.retraso(j, i), fill: "backwards", easing: "linear", composite: "add" });
       e._muelle = a; moviendo.add(e);
       a.onfinish = () => { moviendo.delete(e); e._muelle = null; };
     }
