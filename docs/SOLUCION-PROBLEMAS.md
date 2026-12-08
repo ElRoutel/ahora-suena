@@ -1115,7 +1115,8 @@ cd ~/Projects/ahora-suena && ./ahora_tv.py estado     # con la TV encendida: app
 | `ahora_tv no carga` en el doctor | Falta el módulo `websockets` de Python (`pacman -S python-websockets`) |
 
 **Arreglo.** `[FÍSICO → USUARIO]` con la TV encendida, `./ahora_tv.py vincular` y aceptar el aviso con el control
-(una vez). Entrada distinta: `AHORA_TV_ENTRADA=HDMI_2` en `ahora.env` (no requiere reiniciar nada: se lee en cada
+(una vez). Entrada distinta: `AHORA_TV_ENTRADA=HDMI_2` en `ahora.env` y reiniciar el puente sin música
+(`ahora-doctor esperar-y-reiniciar ahora-av-bridge`: lee `ahora.env` solo al arrancar; shairport lo relee en cada
 despertar). Para no tocar la entrada: `AHORA_TV_ENTRADA=`.
 
 **Verificación.** R08 sin avisos; sumas iguales.

@@ -363,6 +363,9 @@ de portada en cada monitor.
   niega permisos. Con la TV apagada no aparece en la red (ni mDNS, ni SSDP, ni ping): solo despierta con WoL.
   Pendiente de probar con la TV real: vincular (aviso en pantalla, una vez) y medir cuánto tarda en aceptar
   `switchInput` tras abrir el puerto (se reintenta hasta 60 s).
+- **TV vinculada; la sala está en HDMI 2** — 2026-12-07: `ahora_tv.py entradas` muestra HDMI 1 y HDMI 2 conectados;
+  la PC de la sala (vía Yamaha) entra por **HDMI 2** (`AHORA_TV_ENTRADA=HDMI_2`). Al cambiar la variable hay que
+  reiniciar el puente (systemd le pasa `ahora.env` solo al arrancar).
 - **Apagar la sala por SSH** pide autenticación de polkit; desde la sesión gráfica sí se puede:
   `dbus-send --session --dest=org.gnome.SessionManager /org/gnome/SessionManager org.gnome.SessionManager.RequestShutdown`.
 - **Ventanas acumuladas del kiosco** — 2026-12-07: matar Brave a la fuerza para recargar la TV hacía que al reabrir
