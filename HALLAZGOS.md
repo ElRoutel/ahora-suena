@@ -493,3 +493,5 @@ kiosco con música real. En «normal» las palabras sostenidas están activas ~2
   96 % desde su borde. El muelle anima ahora la propiedad `translate` (va antes que `scale`, así no se encoge el
   salto). Comprobado en Chromium: la línea arranca donde estaba (348 px), llega a 178 px, se pasa 1 px.
 
+- **Confirmado en la TV** — 2026-12-07: el usuario ve la letra con `?fx=2` (anticipado, resorte firme, borde fijo,
+  escala) «muy al estilo verdadero de iOS / macOS». Queda como configuración del kiosco.
