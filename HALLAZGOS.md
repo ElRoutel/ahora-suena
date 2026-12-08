@@ -485,3 +485,11 @@ kiosco con música real. En «normal» las palabras sostenidas están activas ~2
   su línea. Para la sala: braccato (MIT) rellena moviendo solo capas (`translate`, sin repintar) y spicy/beautiful
   desenfocan con `text-shadow` en vez de `filter` — ambos a medir antes de activar. AMLL/spicy/Cider son AGPL y
   better-lyrics GPL: solo técnica, no código.
+- **Mejoras de letra tomadas del estudio de GitHub** (docs/letras-estilo-apple.md) — 2026-12-07, en `?fx=2`:
+  (1) desplazamiento anticipado: la línea pasa a ser la actual hasta 0.5 s antes (el hueco con la anterior, mín.
+  0.12 s) para que llegue cuando se canta; (2) resorte firme ζ 0.85 / 2 Hz (~0.6 s) en reproducción normal y suave
+  (0.79 / 1.5 Hz) al entrar o salir de puntos; escalonado 50 ms −5 % por línea; (3) borde del relleno de ancho fijo
+  0.6em y arranque 10 % antes de cada palabra (antes: 25 % de la palabra); (4) `?fx=escala`: líneas inactivas al
+  96 % desde su borde. El muelle anima ahora la propiedad `translate` (va antes que `scale`, así no se encoge el
+  salto). Comprobado en Chromium: la línea arranca donde estaba (348 px), llega a 178 px, se pasa 1 px.
+

@@ -83,7 +83,10 @@
   /* palabra por palabra (letra de Apple): en la línea actual cada palabra se llena de blanco mientras se canta (--p) */
   body.words .ln .wd { display: inline-block; white-space: nowrap; }
   body.words .ln .w { display: inline-block; white-space: pre; color: transparent;
-    background-image: linear-gradient(90deg, #fff calc(var(--p, 0) * 125% - 25%), rgba(255,255,255,.5) calc(var(--p, 0) * 125%));
+    /* borde suave de ancho fijo (0.6em, como AMLL/spicy) en vez del 25 % de cada palabra: igual en cortas y largas */
+    --borde: .6em;
+    background-image: linear-gradient(90deg, #fff calc(var(--p, 0) * (100% + var(--borde)) - var(--borde)),
+      rgba(255,255,255,.5) calc(var(--p, 0) * (100% + var(--borde))));
     -webkit-background-clip: text; background-clip: text;
     transform: translateY(calc(var(--p, 0) * var(--u) * -.25)); transition: transform .5s cubic-bezier(.2,.8,.2,1); }
   body.words .ln:not(.on) .w { background-image: none; color: var(--fg); transform: none; }
@@ -91,6 +94,11 @@
      muelle: la lista salta sin transición y cada línea vuelve a su sitio con un resorte (Web Animations sobre
      transform: lo mueve la GPU, sin repintar). crece/brillo: palabras sostenidas (≥ 0.9 s), --g de 0 a 1 */
   body.fx-muelle .lyrlist { transition: none; }
+  /* escala: las líneas que no se cantan, al 96 % (AMLL 0.97, braccato 0.95), desde su borde (derecho en dueto) */
+  body.fx-escala .ln { scale: .96; transform-origin: 0 50%;
+    transition: opacity .5s ease, filter .6s ease, scale .4s cubic-bezier(.2,.8,.2,1); }
+  body.fx-escala .ln.r { transform-origin: 100% 50%; }
+  body.fx-escala .ln.on { scale: 1; }
   body.fx-crece.words .ln.on .wd.larga { transform: scale(calc(1 + var(--g, 0) * .07)); transform-origin: 50% 65%;
     transition: transform .2s linear; }
   /* brillo: copia del texto detrás de la palabra, transparente y con sombra fija; solo se anima su opacidad
@@ -194,8 +202,30 @@
       n[n.length - 1] = 0;
       return { n, dur: Math.round((n.length - 1) * paso * 1000) };
     }
-    // escalonado: las de arriba salen juntas, la actual y las de abajo arrancan cada vez un poco después
-    const retraso = (j, i, ms = 30, max = 6) => Math.min(max, Math.max(0, j - i + 1)) * ms;
+    // escalonado (AMLL): las de arriba salen juntas; la actual y las de abajo, cada una 50 ms después de la
+    // anterior, y ese paso se achica un 5 % por línea (suma geométrica); tope a las 8 líneas
+    const retraso = (j, i, ms = 50, r = 0.95, max = 8) => {
+      const k = Math.min(max, Math.max(0, j - i + 1));
+      return Math.round(ms * (1 - Math.pow(r, k)) / (1 - r));
+    };
+    // desplazamiento anticipado (spicy-lyrics, braccato 0.54 s): la línea pasa a ser la actual `adelanto` s antes de
+    // cantarse para que el resorte la deje en su sitio a tiempo; nunca antes de que termine la anterior:
+    // adelanto = hueco con la anterior, entre 0.12 s (lo de antes) y 0.5 s
+    function adelanto(ls, i) {
+      const p = ls[i - 1], h = p && p.e != null ? ls[i].t - p.e : 0;
+      return Math.max(0.12, Math.min(0.5, h));
+    }
+    function lineaActual(ls, pos) {
+      let li = -1;
+      for (let i = 0; i < ls.length; i++) { if (ls[i].t - adelanto(ls, i) <= pos) li = i; else break; }
+      return li;
+    }
+    // relleno de una palabra (0→1): arranca un 10 % antes (braccato), así el borde suave ya está entrando
+    // cuando se canta, y termina justo al final de la palabra
+    const relleno = (pos, t, e) => {
+      const d = Math.max(0.05, e - t);
+      return Math.max(0, Math.min(1, (pos - t + 0.1 * d) / (1.1 * d)));
+    };
     const esLarga = (t, e) => e - t >= LARGA;
     // énfasis de una palabra sostenida en `pos`: sube mientras se llena (0→1) y vuelve en 0.5 s al terminar
     function envolvente(pos, t, e, baja = 0.5) {
@@ -203,17 +233,18 @@
       if (pos < e) { const p = (pos - t) / (e - t); return p * p * (3 - 2 * p); }
       return Math.max(0, 1 - (pos - e) / baja);
     }
-    // ?fx=1 (desenfoque), ?fx=2 (muelle + crece + brillo) o nombres sueltos: ?fx=muelle,brillo
+    // ?fx=1 (desenfoque), ?fx=2 (muelle + crece + brillo + escala) o nombres sueltos: ?fx=muelle,brillo
+    const TODOS = ["muelle", "crece", "brillo", "escala"];
     function banderas(search) {
       const v = (new URLSearchParams(search).get("fx") || "").split(/[,\s]+/).filter(Boolean), s = new Set();
       for (const x of v) {
         if (x === "1" || x === "desenfoque") s.add("desenfoque");
-        else if (x === "2") ["muelle", "crece", "brillo"].forEach(y => s.add(y));
-        else if (["muelle", "crece", "brillo"].includes(x)) s.add(x);
+        else if (x === "2") TODOS.forEach(y => s.add(y));
+        else if (TODOS.includes(x)) s.add(x);
       }
       return s;
     }
-    return { LARGA, resorte, retraso, esLarga, envolvente, banderas };
+    return { LARGA, TODOS, resorte, retraso, adelanto, lineaActual, relleno, esLarga, envolvente, banderas };
   })();
   // ---8<--- fin FX ---
   const FXON = FX.banderas(location.search);
@@ -488,6 +519,7 @@
   }
   function scrollLyrics(i) {
     if (i === lyrIdx) return;
+    const antes = lyrIdx;
     const list = $(".lyrlist"), els = list.children;
     if (els[lyrIdx]) els[lyrIdx].querySelectorAll(".w, .wd.larga").forEach(s => s.style.removeProperty(s.classList.contains("w") ? "--p" : "--g"));
     lyrIdx = i;
@@ -503,16 +535,20 @@
       const grande = Math.abs(y - lyrY) > H * 0.6;
       list.style.transition = grande ? "transform .8s var(--ease)" : "none";
       if (grande) { for (const e of moviendo) e._muelle && e._muelle.cancel(); moviendo.clear(); }
-      else muelle(els, i, y - lyrY, y, H);
+      else muelle(els, i, y - lyrY, y, H, lyr.lines[i]?.dots || lyr.lines[antes]?.dots ? RES_SUAVE : RES_FIRME);
     }
     list.style.transform = `translateY(${y}px)`; lyrY = y;
   }
   // ?fx=muelle: la lista salta a su sitio nuevo y cada línea visible arranca desplazada lo que saltó y vuelve con el
   // resorte, escalonado. Si una línea seguía moviéndose, parte desde donde iba (no da tirones)
   let lyrY = null;
-  const RES = FX.resorte(), moviendo = new Set();
-  const despl = e => { const m = getComputedStyle(e).transform.match(/matrix\(([^)]+)\)/); return m ? +m[1].split(",")[5] : 0; };
-  function muelle(els, i, d, y, H) {
+  // firme (AMLL en reproducción normal: ~2 Hz, casi sin rebote, se asienta en ~0.6 s) y suave para entrar o salir
+  // de un interludio (puntos), como AMLL (ζ 0.79, 1.5 Hz)
+  const RES_FIRME = FX.resorte(0.85, 2.0), RES_SUAVE = FX.resorte(0.79, 1.5), moviendo = new Set();
+  // se anima la propiedad `translate` (no `transform`): va antes que `scale` (?fx=escala), así el desplazamiento no
+  // queda encogido al 96 % en las líneas inactivas
+  const despl = e => { const v = getComputedStyle(e).translate; return v && v !== "none" ? parseFloat(v.split(" ")[1] || 0) : 0; };
+  function muelle(els, i, d, y, H, RES) {
     const y0 = new Map();
     for (const e of moviendo) y0.set(e, despl(e));
     for (const a of [...moviendo].map(e => e._muelle)) a && a.cancel();
@@ -525,9 +561,8 @@
       if (top + e.offsetHeight < -H * 0.2 && top + ini + e.offsetHeight < -H * 0.2) continue;
       if (top > H * 1.2 && top + ini > H * 1.2) continue;
       if (Math.abs(ini) < 1) continue;
-      // composite add: se suma a la transformación propia de la línea (p. ej. la respiración de los puntos)
-      const a = e.animate(RES.n.map(x => ({ transform: `translateY(${(x * ini).toFixed(1)}px)` })),
-        { duration: RES.dur, delay: FX.retraso(j, i), fill: "backwards", easing: "linear", composite: "add" });
+      const a = e.animate(RES.n.map(x => ({ translate: `0 ${(x * ini).toFixed(1)}px` })),
+        { duration: RES.dur, delay: FX.retraso(j, i), fill: "backwards", easing: "linear" });
       e._muelle = a; moviendo.add(e);
       a.onfinish = () => { moviendo.delete(e); e._muelle = null; };
     }
@@ -542,7 +577,7 @@
       [...el.children].forEach((d, i) => d.style.setProperty("--d", Math.max(0, Math.min(1, p * 3 - i)).toFixed(3)));
     } else if (l.w && l.w.length) {
       const spans = el.querySelectorAll(":scope > .wd > .w");
-      l.w.forEach((w, i) => spans[i] && spans[i].style.setProperty("--p", k(w.t, w.e).toFixed(3)));
+      l.w.forEach((w, i) => spans[i] && spans[i].style.setProperty("--p", FX.relleno(pos, w.t, w.e).toFixed(3)));
       if (FXON.has("crece") || FXON.has("brillo"))                    // palabras sostenidas: crecen y brillan
         el.querySelectorAll(":scope > .wd.larga").forEach(wd =>
           wd.style.setProperty("--g", FX.envolvente(pos, +wd.dataset.ini, +wd.dataset.fin).toFixed(3)));
@@ -603,9 +638,7 @@
     const pos = st.pos + (st.paused ? 0 : (performance.now() - stAt) / 1000), dur = st.duration || 0;
     if (lyr.lines.length && !lyr.plain && now - fillAt >= 32) {       // letra: ~30 fps para que el relleno sea suave
       fillAt = now;
-      let li = -1;
-      for (let i = 0; i < lyr.lines.length; i++) { if (lyr.lines[i].t <= pos + 0.12) li = i; else break; }
-      scrollLyrics(li);
+      scrollLyrics(FX.lineaActual(lyr.lines, pos));
       fillLine(pos);
     }
     if (now - uiAt < 100) return; uiAt = now;                          // barra y textos: 10 veces por segundo
@@ -624,7 +657,7 @@
   clock(); setInterval(clock, 10000);
   poll(); setInterval(poll, 700);
   if (FXON.has("desenfoque")) document.body.classList.add("fx");
-  for (const x of ["muelle", "crece", "brillo"]) document.body.classList.toggle("fx-" + x, FXON.has(x));
+  for (const x of FX.TODOS) document.body.classList.toggle("fx-" + x, FXON.has(x));
   requestAnimationFrame(frame);
 })();
 </script>
