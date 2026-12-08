@@ -472,4 +472,8 @@ kiosco con música real. En «normal» las palabras sostenidas están activas ~2
   (3) solo se animaban las líneas i−3…i+9: las demás visibles saltaban de golpe; ahora todas las que se ven antes o
   después. Saltos grandes (adelantar/retroceder, > 60 % del alto) van sin resorte, con el deslizamiento normal.
   Escalonado 30 ms por línea (tope 6). Medido tras el arreglo: arranca en 348, llega a 231, mínimo 230.
+- **Última palabra cortada al crecer/brillar** — 2026-12-07: en la TV, la última palabra de la línea, al crecer y
+  brillar, se salía de `.lyr` (`overflow: hidden`, mismo ancho que el texto) y se cortaba a la derecha. El recorte
+  se abre 5u a la derecha (y 3u a la izquierda, como ya se hacía para el halo) con `crece` o `brillo`; el texto no
+  se mueve porque la lista se mete lo mismo hacia dentro.
 

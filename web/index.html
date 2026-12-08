@@ -96,9 +96,11 @@
   /* brillo: copia del texto detrás de la palabra, transparente y con sombra fija; solo se anima su opacidad
      (capa propia: el desenfoque de la sombra se dibuja una vez, no en cada cuadro) */
   body.fx-brillo.words .ln.on .wd.larga { position: relative; isolation: isolate; }
-  /* el halo de la primera palabra se cortaba en el borde izquierdo de la columna: el recorte se abre 3u a la izquierda */
-  body.fx-brillo .lyr { left: calc(var(--u) * -3); }
-  body.fx-brillo .lyrlist, body.fx-brillo .lyr .prevln { left: calc(var(--u) * 3); }
+  /* el halo y el crecimiento de la primera y la última palabra se cortaban en los bordes de la columna: el recorte se
+     abre 3u a la izquierda y 5u a la derecha (la columna termina en el 86 % del ancho: hay sitio) sin mover el texto */
+  body.fx-brillo .lyr, body.fx-crece .lyr { left: calc(var(--u) * -3); right: calc(var(--u) * -5); }
+  body.fx-brillo .lyrlist, body.fx-brillo .lyr .prevln,
+  body.fx-crece .lyrlist, body.fx-crece .lyr .prevln { left: calc(var(--u) * 3); right: calc(var(--u) * 5); }
   body.fx-brillo.words .ln.on .wd.larga::after { content: attr(data-t); position: absolute; left: 0; top: 0; z-index: -1;
     white-space: pre; color: transparent; pointer-events: none; opacity: var(--g, 0); will-change: opacity;
     text-shadow: 0 0 calc(var(--u) * 1) rgba(255,255,255,.7), 0 0 calc(var(--u) * 2.6) rgba(255,255,255,.35);
