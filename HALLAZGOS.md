@@ -501,4 +501,10 @@ kiosco con música real. En «normal» las palabras sostenidas están activas ~2
   cuando llega la línea siguiente (el adelanto de esa línea es el hueco de 0.3 s). Fuera de su momento no se ven
   (antes quedaban tenues en las líneas pasadas). En dueto van del lado de la voz que sigue. Umbral sin cambios
   (4.5 s; AMLL usa 7 s). Comprobado en Chromium con la intro de la canción falsa, sin errores.
+- **El Yamaha volvió a 169.254 con IP fija puesta** — 2026-12-07 21:27–21:29: el iPhone cerró y reabrió la sesión
+  dos veces (TEARDOWN 21:27:28 y 21:28:21), a las 21:28:57 la conexión se cortó sin TEARDOWN y a las 21:29:23 el AV
+  ya no aceptaba conexión; mDNS lo anunciaba en **169.254.x.x** (misma MAC, puerto 1026). Ni ping ni YNC en la
+  IP fija. No coincide con ninguna orden nuestra (solo se recargó el kiosco de la sala, que no habla con el AV). Con
+  IP fija un equipo no debería caer a link-local: o la IP fija no quedó guardada (DHCP sigue en On) o el AV se
+  reinició y su red arrancó antes que el router respondiera. Pendiente revisar en el AV: Setup → Network → DHCP.
 
