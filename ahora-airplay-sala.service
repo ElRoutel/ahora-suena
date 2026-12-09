@@ -1,15 +1,16 @@
 [Unit]
-Description=Ahora suena: receptor AirPlay «Routel Desktop» que suena en esta PC (reemplaza a shairport-sync.service)
-After=network-online.target pipewire.service
+Description=Ahora suena: receptor AirPlay 1 «Routel Desktop» que suena en esta PC (reemplaza a shairport-sync.service)
+After=network-online.target pipewire.service pipewire-pulse.service
 Conflicts=shairport-sync.service
 
 [Service]
-# Suena en la PC (PipeWire, salida por defecto) y NO despierta la sala: para la sala están «Sala (Yamaha)»
-# (puente) y «Sala (AirPlay 1)». La metadata sigue en /tmp/shairport-sync-metadata (la lee ahora-suena.service).
-# Antes mandaba el audio crudo por SSH a ahora-sala-play con -B ahora_despertar.py; copia en
-# ~/.local/share/ahora-suena/ahora-airplay-sala.service.bak-local.
+# AirPlay 1 (shairport clásico, ~/.local/opt/shairport-classic): con AirPlay 2 el AutoMix de Apple Music dejaba a
+# veces un corte de ~600 ms en el cambio de canción (shairport vacía el búfer); en AirPlay 1 el iPhone mezcla y manda
+# un solo flujo continuo. Audio s16le 44.1 kHz por stdout -> pacat (salida por defecto de la PC). NO despierta la
+# sala: para la sala están «Sala (Yamaha)» y «Sala (AirPlay 1)». Metadata en /tmp/shairport-sync-metadata.
+# Copias de las versiones anteriores en ~/.local/share/ahora-suena/ahora-airplay-sala.service.bak-*.
 EnvironmentFile=%h/Projects/ahora-suena/ahora.env
-ExecStart=/bin/sh -c 'exec /usr/bin/shairport-sync -c %h/Projects/ahora-suena/shairport-sync.conf -a "$$AHORA_AIRPLAY_NAME" -o pipewire -M -g'
+ExecStart=/bin/sh -c 'exec %h/.local/opt/shairport-classic/bin/shairport-sync -c %h/Projects/ahora-suena/shairport-sync.conf -a "$$AHORA_AIRPLAY_NAME" -o stdout -M -g | /usr/bin/pacat --playback --raw --rate=44100 --channels=2 --format=s16le --latency-msec=100 --client-name=shairport --stream-name="Routel Desktop" --property=media.role=music'
 Restart=always
 RestartSec=3
 

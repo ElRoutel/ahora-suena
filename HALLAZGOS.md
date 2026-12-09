@@ -7,6 +7,16 @@ Lo más nuevo va arriba en cada sección. Fechas en formato AAAA-MM-DD.
 
 ## Encendido automático (TV, Yamaha, PC de la sala)
 
+- **Corte en el mix de AutoMix con shairport AirPlay 2 → «Routel Desktop» pasa a AirPlay 1** — 2026-12-08 21:17:
+  el usuario oía un corte breve «al momento del mix». Descartado lo demás: CPU a 4.4 GHz con carga y sin
+  estrangulamiento (los 800 MHz eran reposo), red por cable sin pérdida (~2.7 ms al iPhone), nqptp activo,
+  PipeWire sin xruns. Grabando la salida de la PC (`pw-record` del monitor) apareció **un silencio duro de 600 ms
+  justo en el cambio de canción** (21:13:28.5, «Maldad» → «Candy», AutoMix natural); otra transición salió limpia.
+  Es el problema conocido de shairport-sync con AutoMix en AirPlay 2 (#2152: mejoró en 5.0.1 pero no del todo;
+  tenemos 5.6.3; nada nuevo en 5.7-dev). El Yamaha (AirPlay 2 de Apple) no lo tiene. Arreglo: `ahora-airplay-sala`
+  usa el shairport clásico (`~/.local/opt/shairport-classic`, solo stdout/pipe) `| pacat` a la salida por defecto:
+  en AirPlay 1 el iPhone mezcla y manda un flujo continuo. Se pierde lo de AirPlay 2 en ese receptor.
+
 - **«Routel Desktop» vuelve a sonar en la PC** — 2026-12-08: el usuario ya no podía escuchar música en la PC
   principal con «Routel Desktop» sin que se prendiera la sala: `ahora-airplay-sala.service` mandaba el audio por
   SSH a `ahora-sala-play` y llevaba `-B ahora_despertar.py`. Ahora ese receptor usa `-o pipewire` (salida por

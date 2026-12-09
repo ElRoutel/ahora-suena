@@ -42,7 +42,7 @@ Mapa completo (máquinas, servicios, puertos y flujos de audio, metadata y contr
 | `web/index.html` | la pantalla (orbes WebGL, letra con relleno por palabra, «• • •» en silencios) |
 | `ahora_ritmo.py` | ritmo para los orbes a partir del tamaño de los paquetes de audio del puente |
 | `ahora-suena.service` | servicio de usuario del servidor |
-| `ahora-airplay-sala.service` + `shairport-sync.conf` | receptor AirPlay «Routel Desktop»: suena en esta PC (PipeWire) y no despierta la sala |
+| `ahora-airplay-sala.service` + `shairport-sync.conf` | receptor AirPlay 1 «Routel Desktop» (shairport clásico → pacat): suena en esta PC y no despierta la sala |
 | `ahora_despertar.py` | encendido automático: despierta la TV, el AV y la PC de la sala al elegir la bocina |
 | `tests/` | pruebas con mocks (`python3 -m unittest discover -s tests -v`) |
 | `ahora-sala-tunnel.service` | túnel SSH: la sala ve la pantalla en su :8780; la PC ve el Bluetooth de la sala en su :8790 |
