@@ -68,5 +68,49 @@ class Anuncio(unittest.TestCase):
         self.assertEqual(len(lanzados), 2)       # el primero murió, el segundo quedó vivo
 
 
+class AbrirUdp(unittest.TestCase):
+    """Tras el SETUP el puente manda un datagrama vacío desde los relés de control y tiempo al Yamaha, para que el
+    cortafuegos deje entrar lo que el Yamaha inicia (sus preguntas de tiempo) aunque esté en 169.254.x.x."""
+
+    def test_vacio_a_control_y_tiempo(self):
+        import socket
+
+        async def correr():
+            loop = asyncio.get_running_loop()
+            av = {ch: socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for ch in ("server", "control", "timing")}
+            for s in av.values():
+                s.bind(("127.0.0.1", 0))
+                s.setblocking(False)
+            relays = {}
+            for ch in av:
+                _, p = await loop.create_datagram_endpoint(lambda ch=ch: B.UdpRelay(ch, "127.0.0.2", "127.0.0.1"),
+                                                           local_addr=("127.0.0.1", 0))
+                p.av_port = av[ch].getsockname()[1]
+                relays[ch] = p
+            B.abrir_udp(relays)
+            await asyncio.sleep(0.1)
+            got = {}
+            for ch, s in av.items():
+                try:
+                    data, addr = s.recvfrom(100)
+                    got[ch] = (data, addr[1])
+                except BlockingIOError:
+                    pass
+            for p in relays.values():
+                p.transport.close()
+            for s in av.values():
+                s.close()
+            return got, {ch: p.port for ch, p in relays.items()}
+
+        got, puertos = asyncio.run(correr())
+        self.assertEqual(set(got), {"control", "timing"})      # el canal de audio no se toca
+        for ch in ("control", "timing"):
+            self.assertEqual(got[ch], (b"", puertos[ch]))         # vacío y desde el puerto del relé (el del flujo)
+
+    def test_sin_puerto_no_lanza(self):
+        B.abrir_udp({})
+        B.abrir_udp({"timing": B.UdpRelay("timing", "x", "y")})
+
+
 if __name__ == "__main__":
     unittest.main()

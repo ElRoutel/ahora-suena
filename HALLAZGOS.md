@@ -611,6 +611,37 @@ kiosco con música real. En «normal» las palabras sostenidas están activas ~2
   cae a link-local y vuelve en el siguiente reintento de DHCP.
 - Si se repite: reiniciar el puente con `AHORA_BRIDGE_VERBOSE=1` (solo con `connected=false`) mientras el AV
   está en 169.254 y ver dónde se corta.
+- **Causa del corte con el AV en 169.254: el cortafuegos de la PC** (17:33, modo detallado + `dumpcap`, que tiene
+  `cap_net_raw`). El intercambio llega bien hasta RECORD (OPTIONS, `auth-setup`, ANNOUNCE, SETUP, GET_PARAMETER
+  contestan al instante), pero RECORD tarda **32 s** y el AV responde `500 Internal Server Error`; el iPhone cierra.
+  La captura muestra que el AV sí manda sus preguntas de tiempo (UDP desde su `timing_port` al puerto del relé,
+  a la dirección link-local de la PC, ~1 por segundo), pero el relé nunca las recibe: el kernel registra
+  `[UFW BLOCK] SRC=169.254.x.x DST=169.254.x.x PROTO=UDP SPT=<timing del AV>`, y los puertos bloqueados coinciden
+  con los de las cuatro sesiones fallidas del día (17:14, 17:30, 17:31, 17:33). ufw solo acepta entrada por la
+  interfaz LAN desde <SUBRED_LAN>; el tiempo lo inicia el AV (no es respuesta a nada que mandó la PC), así que
+  con el AV en 169.254 se descarta en silencio. Sin sincronía de tiempo el AV no contesta RECORD.
+  No era la IP del SDP (`c=`/`o=` llevan la del iPhone, pero el AV pregunta a la IP de la conexión RTSP), ni mDNS,
+  ni la IP de origen elegida por la PC (sale de la link-local, bien).
+- **Arreglo** (`abrir_udp` en ahora_av_bridge.py): en cuanto llega la respuesta al SETUP, cada relé (control y
+  tiempo) manda un datagrama vacío al puerto correspondiente del AV. Con eso conntrack ya conoce el flujo y lo que
+  manda el AV entra como `ESTABLISHED`, sin depender de las reglas de ufw. Probado con un cliente RTSP propio (et=0,
+  sin audio) contra el AV en su IP normal: el AV ignora los datagramas vacíos (RECORD 200 en 0.5 s, `Audio-Latency:
+  4096`, preguntas de tiempo normales). Test: `tests/test_robustez.py::AbrirUdp`. Alternativa con sudo (no hecha):
+  `sudo ufw allow in on <INTERFAZ_LAN> from 169.254.0.0/16`.
+- Modo detallado: además del RTSP, ahora registra los 3 primeros datagramas UDP de cada canal y sentido
+  (`udp timing: 32 B de av … tipo 0x52`), para ver de un vistazo si llegan el tiempo y el control del AV.
+- **Por qué pierde la IP: concesión DHCP de 60 s.** En la captura el router contesta al AV (OFFER/ACK en difusión)
+  con `lease time = 60` y el AV renueva cada ~31 s; la PC 1 recibe 86400 s del mismo router. Con un minuto de
+  margen, cualquier tropiezo (router ocupado, AV ocupado con AirPlay, paquete perdido) lo deja sin IP y cae a
+  169.254; vuelve en el siguiente intento de DHCP (hoy: cayó 17:29, volvió 17:34:54). Las dos caídas de hoy fueron
+  con música sonando. Mientras está en 169.254, el AV pregunta por ARP cada ~55 s quién tiene su IP reservada
+  (nadie contesta: no hay conflicto de IP). Pendiente `[USUARIO]`: en el router, subir la concesión de la reserva
+  del AV (o la global, si la reserva hereda otra cosa) a horas/días.
+- La PC le hace ~1.7 conexiones TCP nuevas por segundo al puerto 80 del AV (volumen `Basic_Status` cada 1 s +
+  `Play_Info`) mientras suena algo. No se pudo demostrar que influya en las renovaciones perdidas; queda anotado.
+- **No hay forma de forzar el DHCP por red**: el `desc.xml` del RX-V477 (API YNC) solo expone en red
+  `Network_Name`, `Network_Standby` y `DMC_Control`; nada de renovar/reiniciar la red. Standby→On no toca la red
+  (con Network Standby On sigue activa). Quedan: esperar (vuelve solo) o desenchufarlo ~10 s.
 - Medido en la sala (2026-12-09, misma canción con portada animada, 2 rondas alternadas, kiosco recargado en cada
   turno, 25 s de espera + 30 s de medición):
 

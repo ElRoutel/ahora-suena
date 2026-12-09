@@ -258,19 +258,24 @@ ping -c 1 -W 1 <IP_DEL_RECEPTOR>
 
 | Salida | Causa |
 |---|---|
-| R06: `LINK-LOCAL` | El AV perdió el DHCP y se quedó con una 169.254.x. La PC no tiene ruta a 169.254/16. |
+| R06: `LINK-LOCAL` | El AV perdió el DHCP y se quedó con una 169.254.x. La PC 1 tiene una dirección link-local de respaldo en la LAN, así que el puente lo sigue alcanzando (por mDNS). |
+| Registro: `SETUP` y luego `conexión cerrada` ~32 s después, sin `progress` | Con el puente en modo detallado se ve `RECORD … 500 Internal Server Error`: el AV no recibió respuesta a sus preguntas de tiempo (UDP). Pasaba con el AV en 169.254 porque ufw solo deja entrar a la LAN; desde 2026-12-09 el puente abre el canal tras el SETUP (`abrir_udp`). Si reaparece: `journalctl -k | grep "UFW BLOCK" \| grep SRC=169.254` |
 | R06: no aparece `RX-V477` | El AV está apagado del todo, sin «Network Standby» o fuera de la red |
 | Registro: `AV en … (ahora.env: no apareció por mDNS)` | Al arrancar el puente, el AV no estaba en mDNS y usa la IP y el puerto de respaldo (`AHORA_AV_HOST`, `AHORA_AV_RTSP_PORT`=1024). Lo vuelve a buscar cada 30 s. |
 | Registro: `AV: AirPlay cambió de puerto A → B` | El AV se reinició y cambió de puerto. El puente ya usa el nuevo. |
 | R06: `ip-ok` pero el `ping` falla | La IP de `ahora.env` está vieja: el AV tiene otra |
 
-**Causas probables (en orden).** 1) DHCP perdido (169.254); pasó dos veces, a las 02:15 y a las 04:07 del
-2026-12-07. 2) AV reiniciado con otro puerto (1024 → 1026). 3) IP del AV cambiada sin actualizar `ahora.env`.
+**Causas probables (en orden).** 1) DHCP perdido (169.254); pasó el 2026-12-07 (02:15, 04:07, 21:27) y el
+2026-12-09 (17:14, 17:29), ya con reserva DHCP. El router le da al AV una concesión de **60 s** (la PC recibe
+86400 s): si el AV pierde las renovaciones de un minuto, cae a 169.254 y vuelve solo minutos después. 2) AV reiniciado con otro puerto (1024 → 1026). 3) IP del AV cambiada sin actualizar `ahora.env`.
 
 **Arreglo.**
 
-- 169.254: `[FÍSICO → USUARIO]` desenchufar el AV unos 10 s para que vuelva a pedir red. Solución de fondo: IP fija
-  en el propio AV (Setup → Network → IP Address; ya configurada el 2026-12-07) o reserva DHCP en el router.
+- 169.254: normalmente no hay que hacer nada: el puente sigue al AV por mDNS y la música por «Sala (Yamaha)»
+  funciona igual (link-local de respaldo en la PC + `abrir_udp`). El AV vuelve solo a su IP en unos minutos.
+  La API YNC no tiene ningún comando para pedir DHCP otra vez (solo `Network_Name`, `Network_Standby`,
+  `DMC_Control`); si urge, `[FÍSICO → USUARIO]` desenchufar el AV unos 10 s. Solución de fondo `[USUARIO]`:
+  en el router, subir el tiempo de concesión de la reserva del AV (hoy 60 s) a horas o días.
 - Puerto cambiado: no hay que hacer nada. El puente lo toma del mDNS en cada fallo de conexión
   (`ahora_despertar.py:144-156`).
 - IP nueva y fija: editar `AHORA_AV_HOST` y `AHORA_AV_URL` en `ahora.env` y reiniciar `ahora-suena` y

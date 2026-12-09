@@ -240,6 +240,13 @@ class UdpRelay(asyncio.DatagramProtocol):
         self.transport = t
 
     def datagram_received(self, data, addr):
+        if VERBOSE:             # los primeros datagramas de cada sentido: ¿llegan el tiempo/control del AV?
+            k = "av" if addr[0] == self.av_ip else "otro"
+            self.vistos = getattr(self, "vistos", {})
+            self.vistos[k] = self.vistos.get(k, 0) + 1
+            if self.vistos[k] <= 3:
+                log(f"udp {self.name}: {len(data)} B de {k} {addr} tipo 0x{data[1] & 0x7F:02x}"
+                    if len(data) > 1 else f"udp {self.name}: {len(data)} B de {k} {addr}")
         if addr[0] == self.av_ip:
             self.av_last_src = addr[1]
             if self.iphone_port:
@@ -257,6 +264,22 @@ class UdpRelay(asyncio.DatagramProtocol):
     @property
     def port(self):
         return self.transport.get_extra_info("sockname")[1]
+
+
+def abrir_udp(relays):
+    """Un datagrama vacío desde cada relé al puerto de control y de tiempo del Yamaha, justo tras el SETUP.
+    El Yamaha INICIA el canal de tiempo (pregunta desde su timing_port al del puente) y no contesta RECORD hasta
+    sincronizar: si el cortafuegos de la PC tira esas preguntas, RECORD tarda ~32 s, da 500 y el iPhone se rinde.
+    ufw solo deja entrar a la subred de la LAN, así que con el AV en 169.254.x.x pasaba eso. Con este paquete de
+    salida conntrack ya conoce el flujo y lo que manda el Yamaha entra como respuesta (ESTABLISHED), sin depender
+    de las reglas. El Yamaha ignora los datagramas vacíos (probado: RECORD 200 igual). Nunca lanza."""
+    for ch in ("control", "timing"):
+        rl = relays.get(ch)
+        try:
+            if rl and rl.av_port:
+                rl.transport.sendto(b"", (rl.av_ip, rl.av_port))
+        except Exception as e:  # pragma: no cover
+            log(f"no se pudo abrir el canal {ch} hacia el Yamaha:", repr(e))
 
 
 # ---------------- RTSP ----------------
@@ -413,6 +436,7 @@ async def handle(r_ip, w_ip):
                     if p and ch in relays:
                         relays[ch].av_port = p
                         tr = set_port(tr, f"{ch}_port", relays[ch].port)
+                abrir_udp(relays)
                 log("SETUP: puertos del Yamaha", {k: v.av_port for k, v in relays.items()},
                     "→ puente", {k: v.port for k, v in relays.items()})
             if method == "RECORD" and "audio-latency" in hdr:
