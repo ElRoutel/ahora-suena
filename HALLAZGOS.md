@@ -651,3 +651,6 @@ kiosco con música real. En «normal» las palabras sostenidas están activas ~2
   | 768×768 (~2.2 Mbps) | 16.0 % / 16.0 % | 37 % / 35 % | 18 % / 17 % |
 
   Unos 6.5 puntos menos (−30 %) y sin diferencia visible en la TV. El archivo de ese álbum pasó de 15 MB a 5 MB.
+- 2026-12-09 ~18:20: tercera caída del día a 169.254.x.x, esta vez sin música sonando (se notó al mandar el AV a
+  standby: la IP reservada no contestaba y mDNS lo anunciaba en link-local). Encaja con la concesión DHCP de 60 s.
+  El YNC por la link-local funciona (standby aceptado, RC=0).
