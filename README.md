@@ -1,4 +1,4 @@
-# Ahora suena
+# Ahora suena — now-playing-tv
 
 Pantalla «Now Playing» al estilo Apple Music en la TV de la sala, para lo que suena desde el iPhone:
 portada en alta (y animada si el álbum la tiene), fondo con los colores de la portada y letra
@@ -50,6 +50,12 @@ Mapa completo (máquinas, servicios, puertos y flujos de audio, metadata y contr
 | `sala/ahora-sala-play` | reproductor del audio que llega por SSH (búfer anti-cortes + pacat) |
 | `sala/ahora-sala-kiosk` (+ `.desktop`) | Brave en kiosco, 1080p60, puntero escondido |
 | `sala/ahora-hide-pointer` | manda el puntero a la esquina (libX11 directo, sin xdotool) |
+
+## Nombre
+
+El repo se llama `now-playing-tv` (antes `ahora-suena`; GitHub redirige el nombre viejo). Por dentro todo
+sigue con el prefijo `ahora-`: la carpeta `~/Projects/ahora-suena`, los servicios `ahora-*.service`, las variables
+`AHORA_*` y `~/.local/share/ahora-suena` (donde está la llave de la TV LG). No hace falta renombrarlos.
 
 ## Apple Music es opcional
 
