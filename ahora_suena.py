@@ -525,18 +525,28 @@ def get_json(url, timeout=8):
     return json.load(urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout))
 
 
+def lrc_cabe(r, duration):
+    """LRCLIB a veces trae la letra de otra canción homónima (p. ej. Canserbero «Epílogo» 3:17 con la letra
+    del «Epílogo» de 7 min). Si la última marca pasa de la duración real, no es esta canción."""
+    if not duration or not r.get("syncedLyrics"): return True
+    marcas = re.findall(r"^\[(\d+):(\d+(?:\.\d+)?)\]", r["syncedLyrics"], re.M)
+    return not marcas or int(marcas[-1][0]) * 60 + float(marcas[-1][1]) <= duration + 5
+
+
 def lrclib(meta, duration):
     base = {"track_name": meta.get("title", ""), "artist_name": re.split(r",|&", meta.get("artist") or "")[0].strip()}
     if duration:
         for q in ({**base, "album_name": meta.get("album", ""), "duration": round(duration)}, {**base, "duration": round(duration)}):
             try:
                 j = get_json("https://lrclib.net/api/get?" + urllib.parse.urlencode(q))
-                if j.get("syncedLyrics") or j.get("plainLyrics"):
+                if (j.get("syncedLyrics") or j.get("plainLyrics")) and lrc_cabe(j, duration):
                     return {"synced": j.get("syncedLyrics"), "plain": j.get("plainLyrics"), "provider": "lrclib"}
             except Exception:
                 pass
     try:
         res = get_json("https://lrclib.net/api/search?" + urllib.parse.urlencode(base))
+        malas = {(r.get("plainLyrics") or "")[:60] for r in res if not lrc_cabe(r, duration)}
+        res = [r for r in res if lrc_cabe(r, duration) and (r.get("plainLyrics") or "")[:60] not in malas - {""}]
         res = [r for r in res if r.get("syncedLyrics")] or res
         if duration: res.sort(key=lambda r: abs((r.get("duration") or 0) - duration))
         if res:

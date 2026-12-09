@@ -532,3 +532,9 @@ kiosco con música real. En «normal» las palabras sostenidas están activas ~2
   iPhone no se entera: habla con el puente. Tras esto el AV volvió solo a <IP_DEL_AV> (YNC `Network/Info`: puerta
   y DNS <IP_DEL_ROUTER>). Pendiente: reserva DHCP para la MAC del AV en el router (lo más limpio).
 
+
+## Letra equivocada de LRCLIB en canciones homónimas (2026-12-09)
+- Síntoma: Canserbero «Epílogo» (Can + Zoo Índigos, 3:17) mostraba la letra del «Epílogo» de *Vida* (7 min, «Competiré hasta que me muera…»).
+- Causa: en LRCLIB la entrada de 197 s está mal etiquetada (sus marcas llegan a 6:31). Ninguna entrada de LRCLIB trae la letra real; Apple sí («Ando con pie derecho en un país de izquierda…»).
+- La letra de Apple no llegó porque Apple Music web estaba cerrado: la extensión necesita la página abierta. Al abrir la PWA (special:music) la letra de Apple llegó en segundos y reemplazó a LRCLIB (v2), confirmado en la TV.
+- Arreglo: `lrc_cabe()` descarta letras sincronizadas cuya última marca pasa de la duración + 5 s, y las de solo texto con el mismo inicio. Mejor no mostrar letra que mostrar la de otra canción.
