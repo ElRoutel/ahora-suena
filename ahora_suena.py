@@ -186,11 +186,13 @@ class State:
                 "has_cover": bool(k) and (bool(ex.get("cover")) or os.path.exists(os.path.join(CACHE, k + ".pict"))),
                 # con el álbum: si la canción se corrige a otra versión cambia la URL y la TV no usa la portada guardada
                 "cover_src": f"apple-{ex.get('album_id')}" if ex.get("cover") else ("iphone" if k and os.path.exists(os.path.join(CACHE, k + ".pict")) else None),
-                "motion": f"/motion?id={k}&a={ex.get('album_id')}" if ex.get("video") else None,
+                "motion": f"/motion?id={k}&a={ex.get('album_id')}&s={VIDEO_SIDE or 0}" if ex.get("video") else None,
                 "lyrics_ready": "lyrics" in ex,
                 "lyrics_v": ex.get("lyrics_v", 0),
                 "airplay_name": AIRPLAY_NAME,
                 "av_volume": AVV.get() if AV_URL else None,
+                # aviso en la TV: suena algo, su letra no es de Apple y la página de Apple Music está cerrada
+                "apple_page": apple_page_open() if (self.active and k and ex.get("lyrics_v") != 2) else None,
                 # pulso de los orbes: solo por el puente (es el que ve los paquetes de audio)
                 "ritmo": {"fuerza": RITMO_FUERZA} if (self.source == "avb" and ritmo_on()) else None,
                 # AutoMix: segundos de mezcla con la canción anterior (la página funde portada y última línea)
@@ -463,7 +465,7 @@ def apple_art(ex):
     except Exception as e:
         log("portada:", e)
     try:
-        ex["video"] = AM.fetch_video(ex["album_id"], meta.get("video"))
+        ex["video"] = AM.fetch_video(ex["album_id"], meta.get("video"), VIDEO_SIDE)
     except Exception as e:
         log("portada animada:", e)
 
@@ -519,6 +521,22 @@ def apple_ttml(song_id):
     except Exception as ex:
         log("TTML:", ex); return None
     return lados_duo(lyr) if lyr and lyr.get("apple") else None
+
+
+# portada animada: la sala sale a 1080p y la portada mide 55u ≈ 594 px → la variante de 768 basta (la de 1080 son
+# ~2× píxeles y hasta ~4× bitrate para decodificar en la sala). Con salida 4K subirlo a 1080 (o 0 = la más grande).
+VIDEO_SIDE = int(os.environ.get("AHORA_VIDEO_SIDE", "640")) or None
+APPLE_PAGE_MAX = 120    # hello cada 20 s (extensión v1.5; medido también oculta en special:music); margen por si Chromium la frena
+
+
+def apple_page_open():
+    """¿Está abierta la página de Apple Music (la extensión pide ahí la letra de Apple)?
+    None = no se sabe (sin módulos de Apple: no hay nada que avisar)."""
+    if not (AM and AL): return None
+    try:
+        return time.time() - os.path.getmtime(os.path.join(AM_STATE, "page.alive")) < APPLE_PAGE_MAX
+    except OSError:
+        return False
 
 
 def get_json(url, timeout=8):

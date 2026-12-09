@@ -579,3 +579,44 @@ kiosco con música real. En «normal» las palabras sostenidas están activas ~2
 - Capturas de la TV: antes, el ocre casi blanco detrás de la letra; después, el fondo de la letra queda marrón/granate
   oscuro con la misma tinta, la línea actual con buen contraste y las inactivas legibles desde el sofá. El kiosco
   ya usa la página nueva (se lee del disco en cada carga; no hizo falta reiniciar el servidor).
+
+- Legibilidad (commit 4aa369d) confirmada por el usuario en la TV el 2026-12-09.
+
+## Aviso «Abre Apple Music» en la TV (2026-12-09)
+- La letra de Apple depende de que la página de Apple Music esté abierta en Brave (la extensión pide ahí la letra).
+  Si está cerrada, la TV cae a LRCLIB sin avisar: así pasó lo del «Epílogo».
+- La página ya mandaba un `hello` cada 20 s, pero el service worker de la extensión lo descartaba. Extensión v1.5:
+  el hello llega al host, que toca `~/.cache/maclock/applemusic/page.alive`. `/status` trae `apple_page`
+  (false si el archivo tiene más de 120 s, solo cuando suena algo cuya letra no es de Apple) y la página muestra
+  un aviso que sube desde abajo. Fondo sólido, sin `backdrop-filter`; solo anima al entrar o salir.
+- Medido: con la PWA oculta en special:music, el hello sigue llegando cada 20 s.
+- **Reiniciar Brave NO recarga el service worker de una extensión descomprimida**: el manifiesto decía 1.5 pero corría
+  el background.js viejo (en caché). Hay que recargar la extensión (brave://extensions → recargar, o
+  `chrome.runtime.reload()` desde su contexto) y luego la página.
+
+## Portada animada a la medida de la sala (2026-12-09)
+- Apple ofrece el loop en h264 a 360, 408, 456, 486, 768, 960 y 1080 px (y HEVC hasta 2160). Se bajaba siempre
+  la de 1080 (hasta ~10 Mbps). La sala sale a 1080p y la portada mide 55u ≈ 594 px: la de 768 (~2.3 Mbps) basta.
+- `fetch_video(..., side)` en applemusic-puente elige la variante más chica que llega a `side` y la guarda aparte
+  (`am-<álbum>-<side>.mp4`), para no pisar la de 1080 que usa MacLock. ahora-suena: `AHORA_VIDEO_SIDE` (640 por
+  defecto). La URL de `/motion` lleva `&s=` para que la TV no reutilice el video viejo.
+
+## El Yamaha volvió a 169.254, con reserva DHCP (2026-12-09 17:14)
+- A media canción se cerró la sesión; el AV respondía por YNC en 169.254.x.x sin puerta ni DNS (0.0.0.0).
+  El usuario confirma que la reserva DHCP por MAC está puesta en el router.
+- La PC 1 llegó al AV por su dirección link-local de respaldo y el puente lo encontró por mDNS (17:14:26), pero el
+  iPhone cerró la sesión tras SETUP (17:15:00) sin RECORD. No se sabe si es el puente o el AV (sin modo detallado).
+- Minutos después el AV volvió solo a su IP reservada (misma MAC; el puerto AirPlay 1026 contesta). O sea: la
+  reserva funciona, pero a veces el AV no recibe a tiempo la respuesta del router (o la pide en mal momento),
+  cae a link-local y vuelve en el siguiente reintento de DHCP.
+- Si se repite: reiniciar el puente con `AHORA_BRIDGE_VERBOSE=1` (solo con `connected=false`) mientras el AV
+  está en 169.254 y ver dónde se corta.
+- Medido en la sala (2026-12-09, misma canción con portada animada, 2 rondas alternadas, kiosco recargado en cada
+  turno, 25 s de espera + 30 s de medición):
+
+  | Video | CPU total | renderer | GPU proc. |
+  |---|---|---|---|
+  | 1080×1080 (~10 Mbps) | 23.0 % / 22.1 % | 60 % / 57 % | 21 % / 20 % |
+  | 768×768 (~2.2 Mbps) | 16.0 % / 16.0 % | 37 % / 35 % | 18 % / 17 % |
+
+  Unos 6.5 puntos menos (−30 %) y sin diferencia visible en la TV. El archivo de ese álbum pasó de 15 MB a 5 MB.

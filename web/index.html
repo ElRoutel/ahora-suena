@@ -160,6 +160,17 @@
   .vol .bar i { display: block; height: 100%; background: currentColor; border-radius: 99px; transition: width .3s; }
   .vol.mute .bar i { width: 0 !important; }
   body.lost .vol { display: none; }
+  /* aviso «abre Apple Music»: sube desde abajo, centrado. Fondo sólido (sin backdrop-filter: caro en la sala);
+     solo anima transform/opacity al aparecer o irse, nada por cuadro */
+  .aviso { position: fixed; left: 50%; bottom: calc(var(--u) * 2.4); display: flex; align-items: center; gap: calc(var(--u) * 1.2);
+    padding: calc(var(--u) * 1.1) calc(var(--u) * 2.2); border-radius: calc(var(--u) * 2.4); background: rgba(24,24,26,.9);
+    box-shadow: 0 calc(var(--u) * .8) calc(var(--u) * 3) rgba(0,0,0,.35); font-size: calc(var(--u) * 2.1); line-height: 1.25; color: #fff;
+    transform: translate(-50%, calc(100% + var(--u) * 4)); opacity: 0; transition: transform .6s cubic-bezier(.2,.9,.25,1.05), opacity .4s; }
+  .aviso.on { transform: translate(-50%, 0); opacity: 1; }
+  .aviso svg { width: calc(var(--u) * 4.2); height: calc(var(--u) * 4.2); flex: none; }
+  .aviso b { font-weight: 650; display: block; }
+  .aviso span { color: rgba(255,255,255,.6); }
+  body.lost .aviso, body.off .aviso { display: none; }
 </style>
 </head>
 <body class="off">
@@ -193,6 +204,7 @@
 </div>
 <div class="offline">sin conexión con la PC</div>
 <div class="clock"></div>
+<div class="aviso" role="status"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="7.5" fill="#fa2d48"/><path fill="#fff" d="M21.6 7.2v12.6a3.3 3.3 0 1 1-1.8-2.95V11.3l-7.6 1.7v8.6a3.3 3.3 0 1 1-1.8-2.95V9.9z"/></svg><div><b>Abre Apple Music en la PC</b><span>La letra viene de LRCLIB y puede no coincidir</span></div></div>
 <div class="vol"><svg viewBox="0 0 24 24"><path class="spk" d="M3 9v6h4l5 4V5L7 9H3z"/><path class="w" d="M15.5 8.5a5 5 0 0 1 0 7l-1.1-1.1a3.4 3.4 0 0 0 0-4.8z"/><path class="w2" d="M18 6a8.5 8.5 0 0 1 0 12l-1.1-1.1a7 7 0 0 0 0-9.8z"/><path class="x" d="M15 9.4l1.1-1.1 2.4 2.4 2.4-2.4 1.1 1.1-2.4 2.4 2.4 2.4-1.1 1.1-2.4-2.4-2.4 2.4-1.1-1.1 2.4-2.4z"/></svg><div class="bar"><i></i></div><span class="db"></span></div>
 
 <script>
@@ -639,6 +651,8 @@
       $(".idle .how b").textContent = r.airplay_name;
     document.body.classList.toggle("paused", !!r.paused);
     setVolume(r.av_volume);
+    // false = la página de Apple Music no manda señal; null = no aplica (letra de Apple, sin módulos, nada sonando)
+    $(".aviso").classList.toggle("on", r.apple_page === false);
     if (!r.active) return;
     if (curId !== r.id) {
       if (curId) mixStart();                                  // canción nueva: congelar la anterior para fundirla
