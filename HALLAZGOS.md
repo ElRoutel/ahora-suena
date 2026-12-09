@@ -538,3 +538,44 @@ kiosco con música real. En «normal» las palabras sostenidas están activas ~2
 - Causa: en LRCLIB la entrada de 197 s está mal etiquetada (sus marcas llegan a 6:31). Ninguna entrada de LRCLIB trae la letra real; Apple sí («Ando con pie derecho en un país de izquierda…»).
 - La letra de Apple no llegó porque Apple Music web estaba cerrado: la extensión necesita la página abierta. Al abrir la PWA (special:music) la letra de Apple llegó en segundos y reemplazó a LRCLIB (v2), confirmado en la TV.
 - Arreglo: `lrc_cabe()` descarta letras sincronizadas cuya última marca pasa de la duración + 5 s, y las de solo texto con el mismo inicio. Mejor no mostrar letra que mostrar la de otra canción.
+
+## Legibilidad de la letra en la TV (2026-12-09)
+- Síntoma (captura de la TV, «Ojitos Lindos»): un orbe amarillo-ocre casi blanco detrás de la columna de letra; la
+  línea actual (blanca) pierde contraste y las inactivas (opacidad .3) casi no se ven desde el sofá. Con `?fx=2` no
+  hay desenfoque (solo con `?fx=1`): el problema es solo el fondo claro + la opacidad baja.
+- Causa: la paleta «aviva» los colores de la portada hasta HSL l = .56 con saturación ×1.3: un amarillo queda con
+  luminancia relativa ~0.57 (el blanco es 1.0: contraste ~1.7:1), y el pulso del ritmo lo aclara hasta ×1.3. El
+  velo `.shade` solo oscurecía 4–14 % en el centro.
+- Cómo lo resuelven otros: AMLL (lo más parecido a Apple) atenúa siempre su fondo: Pixi `brightness(0.6)`; el mesh
+  baja contraste a 0.4 y brillo ×0.75 (`bg-render/mesh-renderer/index.ts` L1247-L1266, commit 4d8e027). Apple Music
+  también muestra el fondo oscurecido. Nadie usa sombra en el texto para esto.
+- Opciones evaluadas (criterio: nada que se repinte en cada cuadro):
+  1. **Tope de luminancia de los orbes** (elegida): en `paletteFrom`, cada color se oscurece con la misma tinta
+     hasta luminancia relativa 0.13 (los azules/morados ya están debajo y no cambian; un amarillo .57 → .13). Se
+     calcula una vez por portada: costo cero por cuadro.
+  2. **Velo estático en la mitad de la letra** (elegida): un `linear-gradient` horizontal (0 → 20 % de negro desde
+     el 42–55 % del ancho) sumado al `.shade` que ya existía: es la misma capa, rasterizada una vez, así que no
+     agrega composición.
+  3. **Inactivas .3 → .42** (elegida): solo cambia la opacidad ya compuesta.
+  - Descartada: `text-shadow` en las líneas. La línea actual se repinta ~30/s (relleno `--p` con `background-clip:
+    text`): la sombra se recalcularía en cada repintado (el «brillo caro» medido el 2026-12-07 costó +9.5 puntos de
+    renderer). En las inactivas sería barata, pero no hace falta con el fondo atenuado.
+  - Descartada: `backdrop-filter`/`filter` de desenfoque u oscurecimiento detrás de la columna: se recalcula cada
+    vez que el fondo cambia (20 fps) y es lo más caro para la GPU de la sala.
+  - Descartada: más peso/tamaño de fuente: ya es 700 a 4.4u (~48 px a 1080p); con el fondo atenuado se lee bien y
+    cambiar el tamaño mueve toda la maqueta de Apple.
+  - «Quitar el desenfoque de las inactivas»: con `?fx=2` (el kiosco) ya no hay desenfoque; solo existe con `?fx=1`.
+- **Medición A/B en la sala** (kiosco real `?fx=2`, música real, 1080p60): se alternó la página vieja (A) y la nueva (B)
+  copiando el archivo, recargando el kiosco (matar su Brave principal por PID), 25 s de asentamiento y 30 s de
+  `/proc/stat` + CPU por proceso del perfil del kiosco. Pares válidos (la misma canción en A y B, sin cambio de
+  portada en medio):
+  | Canción (portada) | A total (renderer + GPU) | B total (renderer + GPU) |
+  |---|---|---|
+  | estática | 10.6 % (17.5 + 14.8) | 9.5 % (15.7 + 12.7) |
+  | animada | 19.4 % (51.1 + 16.2) | 19.6 % (51.6 + 16.1) |
+  | animada | 23.1 % (62.5 + 19.3) | 23.6 % (63.6 + 20.1) |
+  Diferencia dentro del ruido (±1 punto): **sin costo medible**. Se descartaron 4 muestras que cruzaron un cambio de
+  canción (estática ↔ animada cambia 10 → 30 %: la portada animada por software sigue siendo lo que más carga).
+- Capturas de la TV: antes, el ocre casi blanco detrás de la letra; después, el fondo de la letra queda marrón/granate
+  oscuro con la misma tinta, la línea actual con buen contraste y las inactivas legibles desde el sofá. El kiosco
+  ya usa la página nueva (se lee del disco en cada carga; no hizo falta reiniciar el servidor).
