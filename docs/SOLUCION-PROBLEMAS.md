@@ -70,7 +70,7 @@ Marcas que se usan en los arreglos:
 | PC principal | Puente AirPlay → Yamaha (`ahora_av_bridge.py`) | `ahora-av-bridge.service` (usuario) | TCP `0.0.0.0:5200` (RTSP), 3 UDP aleatorios por sesión, HTTP `127.0.0.1:8791` (`/status`, `/ritmo?desde=N`) | `journalctl --user -u ahora-av-bridge` |
 | PC principal | Anuncio mDNS del puente | proceso hijo `avahi-publish-service` (lo vigila el puente cada 5 s) | UDP 5353 | mismo registro del puente |
 | PC principal | Servidor de la pantalla (`ahora_suena.py`) | `ahora-suena.service` | HTTP `127.0.0.1:8780` (`/status`, `/cover`, `/motion`, `/lyrics`, `/ritmo`) | `journalctl --user -u ahora-suena` |
-| PC principal | Receptor AirPlay 2 → sala (shairport-sync) | `ahora-airplay-sala.service` (alternativa: `ahora-airplay1-sala.service`; no pueden correr las dos a la vez) | TCP 7000, nqptp UDP 319/320 | `journalctl --user -u ahora-airplay-sala` |
+| PC principal | Receptor AirPlay 2 «Routel Desktop» → bocinas de la PC (shairport-sync, PipeWire; no despierta la sala) | `ahora-airplay-sala.service` (`ahora-airplay1-sala.service` sí va a la sala; no pueden correr las dos a la vez) | TCP 7000, nqptp UDP 319/320 | `journalctl --user -u ahora-airplay-sala` |
 | PC principal | Túnel SSH a la sala | `ahora-sala-tunnel.service` | `-R 8780` (la sala ve el servidor), `-L 127.0.0.1:8790` (la PC ve el Bluetooth de la sala) | `journalctl --user -u ahora-sala-tunnel` |
 | PC principal | Encendido automático (`ahora_despertar.py`) | lo llaman el puente y shairport (`-B`); a mano con `--solo-comprobar` | WoL UDP 9 (broadcast), TCP 3000 (TV), TCP 22 (sala), YNC HTTP (AV) | líneas `despertar:` en el registro del puente y de shairport |
 | PC principal | Host de la extensión de Apple Music (`applemusic-host.py`) | lo arranca Brave mientras la extensión está conectada | — | `~/.cache/maclock/applemusic/lyrics.log` |
@@ -78,7 +78,7 @@ Marcas que se usan en los arreglos:
 | Sala | sshd | sistema | TCP 22 | — |
 | Sala | Bocina Bluetooth «Sala TV» (`ahora-bt`) | `ahora-bt.service` (usuario) | HTTP `127.0.0.1:8790/bt` | `journalctl --user -u ahora-bt` |
 | Sala | Kiosco (`ahora-sala-kiosk`: bucle `sh` + Brave Flatpak) | autoarranque `~/.config/autostart/ahora-sala-kiosk.desktop`; candado `$XDG_RUNTIME_DIR/ahora-sala-kiosk.lock` | — | `~/.xsession-errors` |
-| Sala | Reproductor de la ruta shairport (`ahora-sala-play`) | lo lanza el SSH de `ahora-airplay-sala` | — | `~/.cache/ahora-sala-play.log` (cuenta los vaciados del búfer) |
+| Sala | Reproductor de la ruta shairport (`ahora-sala-play`) | lo lanza el SSH de `ahora-airplay1-sala` | — | `~/.cache/ahora-sala-play.log` (cuenta los vaciados del búfer) |
 | Yamaha | AirPlay 1 (MFi) y API YNC | — | RTSP en el puerto que anuncia por mDNS (1024, 1026…; **cambia al reiniciarse**); YNC `http://<IP_DEL_RECEPTOR>/YamahaRemoteControl/ctrl` | — |
 | TV LG | API webOS | — | TCP 3000 abierto = encendida | — |
 

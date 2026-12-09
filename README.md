@@ -42,7 +42,7 @@ Mapa completo (máquinas, servicios, puertos y flujos de audio, metadata y contr
 | `web/index.html` | la pantalla (orbes WebGL, letra con relleno por palabra, «• • •» en silencios) |
 | `ahora_ritmo.py` | ritmo para los orbes a partir del tamaño de los paquetes de audio del puente |
 | `ahora-suena.service` | servicio de usuario del servidor |
-| `ahora-airplay-sala.service` + `shairport-sync.conf` | receptor AirPlay que manda el audio a la sala por SSH (stdout fijo en S16_LE 44.1 kHz) |
+| `ahora-airplay-sala.service` + `shairport-sync.conf` | receptor AirPlay «Routel Desktop»: suena en esta PC (PipeWire) y no despierta la sala |
 | `ahora_despertar.py` | encendido automático: despierta la TV, el AV y la PC de la sala al elegir la bocina |
 | `tests/` | pruebas con mocks (`python3 -m unittest discover -s tests -v`) |
 | `ahora-sala-tunnel.service` | túnel SSH: la sala ve la pantalla en su :8780; la PC ve el Bluetooth de la sala en su :8790 |
@@ -75,8 +75,9 @@ Al elegir en el iPhone la bocina de la sala se encienden solos la TV LG, el rece
 - **«Sala (Yamaha)»** (puente): al abrir el iPhone la conexión RTSP, en un hilo aparte (no detiene el relé ni
   afecta SharePlay). Si el Yamaha no acepta la conexión TCP (apagado), el puente lo enciende por YNC y reintenta
   cada segundo hasta `AHORA_AV_ESPERA` (20 s) antes de rendirse.
-- **«Routel Desktop» / AirPlay 1** (shairport-sync): `-B` en los servicios (= `run_this_before_play_begins`, sin
-  esperar). Su salida va al journal, nunca a la tubería de audio.
+- **«Sala (AirPlay 1)»** (shairport-sync clásico): `-B` en el servicio (= `run_this_before_play_begins`, sin
+  esperar). Su salida va al journal, nunca a la tubería de audio. «Routel Desktop» **no** despierta nada: suena en
+  la PC principal (desde 2026-12-08).
 
 Primero comprueba qué ya está encendido y solo despierta lo apagado:
 
@@ -122,7 +123,7 @@ Lo que hay que preparar una vez:
 3. **Yamaha**: Setup → Network → «Network Standby» en On (sin eso, apagado no contesta YNC ni AirPlay).
 
 Prueba de punta a punta: apagar la TV y el AV con sus controles y suspender la sala; esperar 2 min (antirrebote);
-elegir «Sala (Yamaha)» en el iPhone. Por la ruta de shairport («Routel Desktop»), si la sala estaba dormida la
+elegir «Sala (Yamaha)» en el iPhone. Por la ruta de shairport («Sala (AirPlay 1)»), si la sala estaba dormida la
 tubería SSH de audio falla y el servicio se reinicia: el primer intento despierta todo pero puede cortarse; a los
 ~20–30 s se vuelve a elegir la bocina.
 

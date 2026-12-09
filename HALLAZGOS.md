@@ -7,6 +7,13 @@ Lo más nuevo va arriba en cada sección. Fechas en formato AAAA-MM-DD.
 
 ## Encendido automático (TV, Yamaha, PC de la sala)
 
+- **«Routel Desktop» vuelve a sonar en la PC** — 2026-12-08: el usuario ya no podía escuchar música en la PC
+  principal con «Routel Desktop» sin que se prendiera la sala: `ahora-airplay-sala.service` mandaba el audio por
+  SSH a `ahora-sala-play` y llevaba `-B ahora_despertar.py`. Ahora ese receptor usa `-o pipewire` (salida por
+  defecto de la PC) y no lleva `-B`. La sala queda con «Sala (Yamaha)» (puente, despierta) y «Sala (AirPlay 1)».
+  La metadata sigue yendo a la página. Copia de la unidad anterior en
+  `~/.local/share/ahora-suena/ahora-airplay-sala.service.bak-local`.
+
 **El Yamaha perdió el DHCP** — 2026-12-07 02:15: a media canción se cortó la sesión AirPlay del puente
 («conexión cerrada» sin TEARDOWN) y el AV dejó de contestar en su IP (ni ping, ni YNC, ni RTSP :1024). Se había quedado
 con una dirección **link-local 169.254.x** (seguía anunciándose por mDNS como RX-V477). No lo provocó ningún comando:
