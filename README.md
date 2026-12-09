@@ -51,9 +51,24 @@ Mapa completo (máquinas, servicios, puertos y flujos de audio, metadata y contr
 | `sala/ahora-sala-kiosk` (+ `.desktop`) | Brave en kiosco, 1080p60, puntero escondido |
 | `sala/ahora-hide-pointer` | manda el puntero a la esquina (libX11 directo, sin xdotool) |
 
+## Apple Music es opcional
+
+Sin nada de Apple, ahora-suena funciona con lo que manda el iPhone (título, artista, portada) y la letra
+sincronizada de [LRCLIB](https://lrclib.net). Las piezas de Apple Music (portada en alta y animada, letra palabra por
+palabra) viven en un repo aparte, **applemusic-puente**, que no es público: usa el reproductor web de Apple con tu
+propia sesión, y eso queda fuera de lo que Apple permite oficialmente. Si no está en `AHORA_APPLEMUSIC_DIR`, el
+servidor lo avisa en el log y sigue solo con LRCLIB.
+
+## Sobre el puente «Sala (Yamaha)»
+
+`ahora_av_bridge.py` es un relé transparente hacia **tu propio** receptor AirPlay 1 (aquí un Yamaha RX-V477): se
+anuncia en la red con los datos del receptor, reenvía la sesión RTSP/UDP del iPhone tal cual y la autenticación MFi la
+contesta el receptor real. No descifra el audio ni rompe ninguna protección; lo que lee son los mensajes de control
+(posición, metadata, pausa) para sincronizar la pantalla. Sin un receptor AirPlay 1 con MFi propio no sirve de nada.
+
 ## Instalación
 
-PC 1 (usa las piezas de Apple Music de [applemusic-puente](../applemusic-puente), compartidas con MacLock; ruta en `AHORA_APPLEMUSIC_DIR`, por defecto `~/Projects/applemusic-puente`):
+PC 1 (las piezas opcionales de Apple Music van en `AHORA_APPLEMUSIC_DIR`, por defecto `~/Projects/applemusic-puente`; ver arriba):
 
 ```sh
 cp ahora.env.example ahora.env    # y edítalo: nombre en AirPlay, SSH a la sala, tienda, desfases
@@ -151,3 +166,7 @@ Todo lo propio de cada casa va en `ahora.env` (no se sube al repo; plantilla en 
 - `AHORA_OFFSET` (AirPlay, -0.5 s) y `AHORA_OFFSET_BT` (Bluetooth, -0.2 s): desfase de la letra.
 - Sala: `~/.config/ahora-sala.env` con `AHORA_MODE` / `AHORA_RATE` para la resolución (por defecto 1920x1080 a 60 Hz;
   con HDMI 1.4 el 4K solo llega a 30 Hz).
+
+## Licencia
+
+[MIT](LICENSE).
