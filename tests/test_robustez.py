@@ -2,6 +2,7 @@
 import asyncio
 import os
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -23,14 +24,15 @@ class Desescapar(unittest.TestCase):
 class AvSigueLaIp(unittest.TestCase):
     def test_url_con_ip_de_mdns(self):
         with mock.patch.object(A, "AV_URL", "http://10.0.0.2/YamahaRemoteControl/ctrl"), \
-                mock.patch.object(A.DESP, "av_url", return_value="http://10.0.0.9/YamahaRemoteControl/ctrl"):
-            self.assertIn("10.0.0.9", A.av_url_actual())
+                mock.patch.dict(A.DESP._AV, {"host": "10.0.0.9", "t": time.time()}):
+            self.assertEqual(A.av_url_actual(), "http://10.0.0.9/YamahaRemoteControl/ctrl")
 
     def test_tres_fallos_vuelven_a_buscar(self):
-        A._AV_FALLOS.update(n=0, buscado=0.0)
+        A._AV_FALLOS.update(n=0, buscado=0.0, hilo=None)
         with mock.patch.object(A.DESP, "av_host") as busca:
             for _ in range(3):
                 A.av_fallo(False)
+            A._AV_FALLOS["hilo"].join(2)            # se busca en segundo plano (avahi-browse tarda)
             busca.assert_called_once_with(refrescar=True)
             A.av_fallo(False)                       # no más de una vez por minuto
             busca.assert_called_once()

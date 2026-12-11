@@ -54,31 +54,54 @@ try:                                     # la IP del Yamaha por mDNS (la de AHOR
     import ahora_despertar as DESP
 except Exception:
     DESP = None
-_AV_FALLOS = {"n": 0, "buscado": 0.0}
+_AV_FALLOS = {"n": 0, "buscado": 0.0, "hilo": None}
+AV_MDNS_TTL = 600                        # la IP del Yamaha se vuelve a buscar cada 10 min (en segundo plano)
+
+
+def av_refrescar_en_hilo():
+    """Busca la IP del Yamaha por mDNS en otro hilo (avahi-browse tarda hasta 8 s y toma el candado de
+    ahora_despertar): el bucle de sondeo y /status no la esperan. Uno a la vez."""
+    h = _AV_FALLOS.get("hilo")
+    if not DESP or (h and h.is_alive()):
+        return
+    def buscar():
+        try:
+            DESP.av_host(refrescar=True)
+        except Exception:
+            pass
+    _AV_FALLOS["hilo"] = threading.Thread(target=buscar, name="av-mdns", daemon=True)
+    _AV_FALLOS["hilo"].start()
 
 
 def av_url_actual():
-    """AHORA_AV_URL con la IP actual del Yamaha (mDNS, en caché); si no hay mDNS, la del archivo."""
+    """AHORA_AV_URL con la IP del Yamaha que ya se conoce (mDNS, en caché); si aún no se sabe, la del archivo.
+    Nunca espera a mDNS: si la caché está vieja, la renueva en segundo plano."""
     if not AV_URL:
         return ""
     try:
-        return DESP.av_url() if DESP else AV_URL
+        if not DESP:
+            return AV_URL
+        host, t = DESP._AV.get("host"), DESP._AV.get("t") or 0
+        if not host or time.time() - t > AV_MDNS_TTL:
+            av_refrescar_en_hilo()
+        if not host:
+            return AV_URL
+        u = urllib.parse.urlsplit(AV_URL)
+        return urllib.parse.urlunsplit(u._replace(netloc=host + (f":{u.port}" if u.port else "")))
     except Exception:
         return AV_URL
 
 
 def av_fallo(ok):
-    """Tras 3 fallos seguidos de la API YNC, vuelve a buscar la IP por mDNS (como mucho una vez por minuto)."""
+    """Tras 3 fallos seguidos de la API YNC, vuelve a buscar la IP por mDNS (como mucho una vez por minuto, en
+    segundo plano)."""
     if ok:
         _AV_FALLOS["n"] = 0
         return
     _AV_FALLOS["n"] += 1
     if DESP and _AV_FALLOS["n"] >= 3 and time.time() - _AV_FALLOS["buscado"] > 60:
         _AV_FALLOS["buscado"] = time.time()
-        try:
-            DESP.av_host(refrescar=True)
-        except Exception:
-            pass
+        av_refrescar_en_hilo()
 OFFSET_AV = float(os.environ.get("AHORA_OFFSET_AV", "-2.0"))    # búfer de AirPlay 1 en el receptor (~2 s)
 # puente AirPlay hacia el Yamaha (ahora_av_bridge.py): da la posición real a partir de la sincronía RTP
 BRIDGE_URL = os.environ.get("AHORA_BRIDGE_URL", "http://127.0.0.1:8791/status")
@@ -337,17 +360,38 @@ def av_get():
     return "av", meta, "Playing" if playing else "Paused", AVC.pos(), 0, ""
 
 
+class Espaciado:
+    """Envuelve una consulta remota: mientras no devuelva nada (no suena por ahí), no se repite antes de `intervalo`
+    s; en cuanto devuelve algo, se pregunta en cada vuelta. Sin música, el bucle de 0.5 s ya no pide al Bluetooth de
+    la sala (túnel) ni al Yamaha (YNC) dos veces por segundo."""
+    def __init__(self, fn, intervalo, reloj=time.monotonic):
+        self.fn, self.intervalo, self.reloj = fn, intervalo, reloj
+        self.vacio_hasta = None
+
+    def __call__(self):
+        ahora = self.reloj()
+        if self.vacio_hasta is not None and ahora < self.vacio_hasta:
+            return None
+        r = self.fn()
+        self.vacio_hasta = None if r else ahora + self.intervalo
+        return r
+
+
+_BT = Espaciado(lambda: bt_get(), 2.0)
+_AVG = Espaciado(lambda: av_get(), 3.0)
+
+
 def read_source():
     """(fuente, meta, estado, posición, duración, portada) — manda lo que esté sonando, en este orden:
     Bluetooth de la sala (SharePlay), AirPlay a la PC (MPRIS de shairport-sync), AirPlay al Yamaha (SharePlay):
     primero por el puente (posición real), si no directo (posición estimada)."""
-    b = bt_get()
+    b = _BT()
     if b:
         meta = {"title": b["title"], "artist": b.get("artist", ""), "album": b.get("album", "")}
         return "bt", meta, "Playing" if b["status"] == "playing" else "Paused", b.get("position", 0), b.get("duration", 0), ""
     p = mpris_get()
     if not p or p.get("PlaybackStatus") not in ("Playing", "Paused"):
-        a = bridge_get() or av_get()
+        a = bridge_get() or _AVG()
         if a:
             return a
     if not p:
@@ -366,6 +410,7 @@ def poll_mpris():
     while True:
         r = read_source()
         now = time.time()
+        pict, nueva = None, False
         if r:
             src, meta, status, pos, length, art = r
             with S.lock:
@@ -376,6 +421,7 @@ def poll_mpris():
                         S.key, S.meta = k, meta
                         S.duration = 0.0
                         want_enrich(k, dict(meta), length)
+                        nueva = True
                     if src != S.source: log("fuente:", src); S.source = src
                     if 0 < length < 3600: S.duration = length
                     S.active = status in ("Playing", "Paused")
@@ -383,20 +429,42 @@ def poll_mpris():
                     S.pos, S.pos_at = pos, now
                     last_seen = now
                     if art.startswith("file://"):
-                        save_pict(k, urllib.parse.unquote(art[7:]))
+                        pict = (k, urllib.parse.unquote(art[7:]))
                 elif status == "Stopped" or now - last_seen > 30:
                     S.active = False
         else:
             with S.lock:
                 S.active = False
+        if pict:
+            save_pict(*pict)                          # fuera del candado: copiar un archivo no frena a /status
+        if nueva:
+            recortar_memoria()
         time.sleep(0.5)
 
 
 _pict_done = set()
+MEMORIA_PISTAS = 50             # pistas con letra/portada en memoria (lo demás ya está en disco)
+
+
+def recortar_memoria(guardar=MEMORIA_PISTAS):
+    """Lo que vive en memoria crecía con cada canción nueva y nunca bajaba: deja las `guardar` pistas más recientes
+    de S.extra (y siempre la actual) y tira las pausas de Apple ya vencidas. Lo borrado se vuelve a leer del disco."""
+    with S.lock:
+        if len(S.extra) > guardar:
+            otras = [k for k in S.extra if k != S.key]
+            quedan = set(otras[len(otras) - (guardar - (S.key in S.extra)):]) | {S.key}
+            for k in otras:
+                if k not in quedan:
+                    del S.extra[k]
+    ahora = time.time()
+    for k in [k for k, t in list(_transient.items()) if t <= ahora]:
+        _transient.pop(k, None)
+    if len(_pict_done) > 1000:
+        _pict_done.clear()                        # solo evita recopiar: si se vacía, se copia una vez más
 
 
 def save_pict(key, path):
-    """La portada que mandó el iPhone (respaldo si Apple no da la buena). Con S.lock tomado."""
+    """La portada que mandó el iPhone (respaldo si Apple no da la buena)."""
     if key in _pict_done or not os.path.isfile(path):
         return
     try:
@@ -571,7 +639,32 @@ def lrclib(meta, duration):
             return {"synced": res[0].get("syncedLyrics"), "plain": res[0].get("plainLyrics"), "provider": "lrclib"}
     except Exception as ex:
         log("lrclib:", ex)
+        return {"synced": None, "plain": None, "provider": None, "error": True}   # pasajero: no se guarda
     return {"synced": None, "plain": None, "provider": None}
+
+
+def lrclib_guardada(key, meta, duration):
+    """LRCLIB con caché en disco (<key>.lrc.json, ~14 KB): una letra encontrada se guarda para siempre; «no hay»
+    vale una semana (pueden subirla después); un error de red no se guarda."""
+    path = os.path.join(CACHE, key + ".lrc.json")
+    try:
+        with open(path) as f:
+            r = json.load(f)
+        if r.get("provider") or time.time() - os.path.getmtime(path) < NOTFOUND_TTL:
+            return r
+    except (OSError, ValueError):
+        pass
+    r = lrclib(meta, duration)
+    if r.pop("error", False):
+        return r
+    try:
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "w") as f:
+            json.dump(r, f, ensure_ascii=False)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+    return r
 
 
 def set_lyrics(key, lyr, v):
@@ -589,7 +682,7 @@ def first_lyrics(key, meta, sid, duration):
     if am:
         set_lyrics(key, am, 2)
     else:
-        set_lyrics(key, lrclib(meta, duration), 1)
+        set_lyrics(key, lrclib_guardada(key, meta, duration), 1)
     with S.lock: lyr = S.extra.get(key, {}).get("lyrics") or {}
     kind = (f"Apple ({lyr['timing']})" if lyr.get("apple") else
             "LRCLIB sincronizada" if lyr.get("synced") else "texto" if lyr.get("plain") else "no")
@@ -673,12 +766,99 @@ def enrich_worker():
             threading.Thread(target=first_lyrics, args=(key, meta, None, length), daemon=True).start()
 
 
+# ---------------- caché: tope en PC1, la TV guarda lo que muestra ----------------
+# Portadas y videos llevan en la URL de dónde salieron (álbum / iPhone): el mismo URL siempre es el mismo archivo, así
+# que el Brave de la sala lo guarda en su disco un año y no lo vuelve a pedir por el túnel.
+GUARDAR_EN_TV = "public, max-age=31536000, immutable"
+CANVAS = getattr(AM, "CACHE_DIR", None) or os.path.expanduser("~/.cache/maclock/canvas")
+CACHE_MAX_MB = float(os.environ.get("AHORA_CACHE_MAX_MB", "300"))
+# solo lo que es de ahora-suena: portadas del iPhone, letras de LRCLIB y videos a la medida de la TV
+# (am-<álbum>-<lado>.mp4). Los videos de 1080 de MacLock (am-<álbum>.mp4), las portadas de Apple (compartidas) y
+# los .am.json (pocos KB; evitan volver a buscar en Apple) no se tocan.
+PODABLE = [(CACHE, r"[0-9a-f]{16}\.(pict|lrc\.json)"), (CANVAS, r"am-\d+-\d+\.mp4")]
+
+
+def usado(path):
+    """Marca un archivo como usado (la poda borra primero lo que lleva más tiempo sin usarse). Como mucho 1 vez al día."""
+    try:
+        if time.time() - os.path.getmtime(path) > 86400:
+            os.utime(path)
+    except OSError:
+        pass
+
+
+def podar(reglas, max_bytes, proteger=()):
+    """Borra lo que lleva más tiempo sin usarse hasta que lo de `reglas` [(carpeta, regex)] quepa en `max_bytes`.
+    Nunca borra lo de `proteger`. Devuelve cuántos borró."""
+    archivos = []
+    for d, rx in reglas:
+        try:
+            nombres = os.listdir(d)
+        except OSError:
+            continue
+        for n in nombres:
+            if re.fullmatch(rx, n):
+                p = os.path.join(d, n)
+                try:
+                    st = os.stat(p)
+                except OSError:
+                    continue
+                archivos.append((st.st_mtime, st.st_size, p))
+    total = sum(a[1] for a in archivos)
+    borrados = 0
+    for _, size, p in sorted(archivos):
+        if total <= max_bytes:
+            break
+        if p in proteger:
+            continue
+        try:
+            os.remove(p)
+            total -= size; borrados += 1
+        except OSError:
+            pass
+    return borrados
+
+
+def poda_periodica():
+    while True:
+        with S.lock:
+            k, ex = S.key, dict(S.extra.get(S.key, {}))
+        proteger = {ex.get("video"), ex.get("cover")}
+        if k:
+            proteger |= {os.path.join(CACHE, k + ".pict"), os.path.join(CACHE, k + ".lrc.json")}
+        n = podar(PODABLE, CACHE_MAX_MB * 1e6, proteger)
+        if n:
+            log(f"caché: {n} archivos viejos borrados (tope {CACHE_MAX_MB:g} MB)")
+        time.sleep(3600)
+
+
 # ---------------- HTTP ----------------
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
         ".woff2": "font/woff2", ".png": "image/png", ".txt": "text/plain; charset=utf-8"}
 
 
+def rango(cabecera, size):
+    """Cabecera Range → None (archivo entero), (inicio, fin) inclusivos, o False (no se puede servir: 416)."""
+    m = re.fullmatch(r"\s*bytes=(\d*)-(\d*)\s*", cabecera or "")
+    if not m or not (m.group(1) or m.group(2)):
+        return None if not m else False
+    if m.group(1):
+        start = int(m.group(1))
+        end = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+    else:                                         # sufijo: los últimos N bytes
+        n = int(m.group(2))
+        if n == 0:
+            return False
+        start, end = max(0, size - n), size - 1
+    return (start, end) if start <= end else False
+
+
 class H(BaseHTTPRequestHandler):
+    # HTTP/1.1: la TV pide /status y /ritmo varias veces por segundo por el túnel SSH; con 1.0 cada petición era
+    # una conexión TCP (y un canal SSH) nueva. Todas las respuestas llevan Content-Length.
+    protocol_version = "HTTP/1.1"
+    timeout = 60                                  # conexión inactiva: se cierra (no deja hilos colgados)
+
     def log_message(self, *a): pass
 
     def send(self, code, body, ctype="application/json", cache="no-store", extra=None):
@@ -693,41 +873,67 @@ class H(BaseHTTPRequestHandler):
         try:
             self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError):
-            pass                                  # Firefox corta descargas del video a propósito (Range)
+            self.close_connection = True          # el navegador cortó la conexión
 
-    def send_file(self, path, ctype):
-        """Con soporte de Range (Firefox lo usa para el video en bucle)."""
-        size = os.path.getsize(path)
-        rng = re.match(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
-        start, end = 0, size - 1
-        if rng and (rng.group(1) or rng.group(2)):
-            if rng.group(1): start = int(rng.group(1)); end = int(rng.group(2)) if rng.group(2) else size - 1
-            else: start = size - int(rng.group(2))
-            end = min(end, size - 1)
-        with open(path, "rb") as f:
-            f.seek(start); data = f.read(end - start + 1)
-        if rng:
-            return self.send(206, data, ctype, "max-age=86400",
-                             {"Content-Range": f"bytes {start}-{end}/{size}", "Accept-Ranges": "bytes"})
-        self.send(200, data, ctype, "max-age=86400", {"Accept-Ranges": "bytes"})
+    def send_file(self, path, ctype, cache="max-age=86400"):
+        """Con soporte de Range (el <video> en bucle pide trozos). Se manda por partes: no carga el video a RAM."""
+        try:
+            f = open(path, "rb")
+        except OSError:
+            return self.send(404, b"", "text/plain")
+        with f:
+            size = os.fstat(f.fileno()).st_size
+            r = rango(self.headers.get("Range"), size)
+            if r is False:
+                return self.send(416, b"", "text/plain", extra={"Content-Range": f"bytes */{size}"})
+            start, end = r or (0, size - 1)
+            self.send_response(206 if r else 200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(end - start + 1))
+            self.send_header("Cache-Control", cache)
+            self.send_header("Accept-Ranges", "bytes")
+            if r:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.end_headers()
+            f.seek(start)
+            falta = end - start + 1
+            try:
+                while falta > 0:
+                    trozo = f.read(min(65536, falta))
+                    if not trozo:
+                        break
+                    self.wfile.write(trozo)
+                    falta -= len(trozo)
+                if falta:
+                    self.close_connection = True   # el archivo se acortó: la longitud anunciada ya no cuadra
+            except (BrokenPipeError, ConnectionResetError):
+                self.close_connection = True       # el navegador cortó la descarga a propósito
 
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
-        key = (urllib.parse.parse_qs(u.query).get("id") or [""])[0]
+        q = urllib.parse.parse_qs(u.query)
+        key = (q.get("id") or [""])[0]
         ok_key = re.fullmatch(r"[0-9a-f]{16}", key)
         with S.lock: ex = dict(S.extra.get(key, {})) if ok_key else {}
         if u.path == "/status":
             return self.send(200, S.snapshot())
         if u.path == "/cover":
             if not ok_key: return self.send(404, b"", "text/plain")
-            if ex.get("cover") and os.path.exists(ex["cover"]): return self.send_file(ex["cover"], "image/jpeg")
+            cache = GUARDAR_EN_TV if (q.get("s") or [""])[0] else "max-age=86400"   # s = de dónde salió (versión)
+            if ex.get("cover") and os.path.exists(ex["cover"]): return self.send_file(ex["cover"], "image/jpeg", cache)
             pict = os.path.join(CACHE, key + ".pict")
             if os.path.exists(pict):
-                data = open(pict, "rb").read()
-                return self.send(200, data, "image/png" if data[:4] == b"\x89PNG" else "image/jpeg")
+                usado(pict)
+                with open(pict, "rb") as f:
+                    data = f.read()
+                return self.send(200, data, "image/png" if data[:4] == b"\x89PNG" else "image/jpeg", cache)
             return self.send(404, b"", "text/plain")
         if u.path == "/motion":
-            if ex.get("video") and os.path.exists(ex["video"]): return self.send_file(ex["video"], "video/mp4")
+            if ex.get("video") and os.path.exists(ex["video"]):
+                usado(ex["video"])
+                a = (q.get("a") or [""])[0]
+                return self.send_file(ex["video"], "video/mp4",
+                                      GUARDAR_EN_TV if a and a != "None" else "max-age=86400")
             return self.send(404, b"", "text/plain")
         if u.path == "/ritmo":
             if not ritmo_on(): return self.send(200, {"ok": False, "n": 0, "f": []})
@@ -739,7 +945,9 @@ class H(BaseHTTPRequestHandler):
         path = "/index.html" if u.path in ("/", "/sala") else u.path
         f = os.path.normpath(os.path.join(WEB, path.lstrip("/")))
         if f.startswith(WEB + os.sep) and os.path.isfile(f):
-            return self.send(200, open(f, "rb").read(), MIME.get(os.path.splitext(f)[1], "application/octet-stream"),
+            with open(f, "rb") as fh:
+                data = fh.read()
+            return self.send(200, data, MIME.get(os.path.splitext(f)[1], "application/octet-stream"),
                              "max-age=3600" if "/fonts/" in f else "no-cache")
         self.send(404, b"no", "text/plain")
 
@@ -748,7 +956,10 @@ class H(BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path)
         if u.path != "/ritmo":
             return self.send(404, b"no", "text/plain")
-        n = min(16, int(self.headers.get("Content-Length") or 0))
+        n = int(self.headers.get("Content-Length") or 0)
+        if not 0 <= n <= 1024:                    # con conexión persistente hay que leer el cuerpo entero
+            self.close_connection = True
+            return self.send(413, {"error": "cuerpo demasiado grande"})
         v = self.rfile.read(n).decode("latin-1").strip().lower() if n else ""
         if v not in ("on", "off"):
             return self.send(400, {"error": "manda on u off"})
@@ -775,6 +986,9 @@ def lyrics_watch():
             playing = S.active and not S.paused
         if k != last_k:
             played, last_k = 0, k
+            if len(asked) > 200:                      # memoria acotada: lo pedido hace más de 1 h ya no cuenta
+                for s_ in [s_ for s_, a_ in asked.items() if time.time() - a_["at"] > 3600]:
+                    del asked[s_]
         if playing:
             played += 1
         if not (k and sid) or v >= 2 or sid in skip:
@@ -870,10 +1084,14 @@ def sala_auto_apagado():
 
 def main():
     log("applemusic-puente:", "ok" if AM and AL else "sin módulos (solo LRCLIB y portada del iPhone)")
+    if AV_URL:
+        av_refrescar_en_hilo()                    # la IP del Yamaha por mDNS, sin frenar el arranque
     threading.Thread(target=enrich_worker, daemon=True).start()
     threading.Thread(target=poll_mpris, daemon=True).start()
     threading.Thread(target=lyrics_watch, daemon=True).start()
     threading.Thread(target=sala_auto_apagado, daemon=True).start()
+    if CACHE_MAX_MB > 0:
+        threading.Thread(target=poda_periodica, daemon=True).start()
     if AV_URL:
         threading.Thread(target=AVV.poll, daemon=True).start()
     srv = ThreadingHTTPServer((HOST, PORT), H)

@@ -55,10 +55,26 @@ VERBOSE = os.environ.get("AHORA_BRIDGE_VERBOSE", "") == "1"
 # si el Yamaha no acepta la conexión (apagado): se enciende por YNC y se reintenta hasta estos segundos
 AV_ESPERA = float(os.environ.get("AHORA_AV_ESPERA", "20"))
 RITMO = os.environ.get("AHORA_RITMO", "1") != "0"
+# keepalive de TCP en las conexiones RTSP: si el iPhone desaparece sin cerrar (Wi-Fi caído, se apagó), sin esto la
+# lectura esperaba para siempre y la TV seguía mostrando la canción «en pausa». Con estos valores se nota en
+# ~30 + 10 × 3 = 60 s, sin cortar una pausa larga de verdad (el iPhone contesta los sondeos aunque no mande nada).
+KEEPALIVE_IDLE, KEEPALIVE_INTVL, KEEPALIVE_CNT = 30, 10, 3
 
 
 def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+def keepalive(sock):
+    """Activa el keepalive de TCP (ver KEEPALIVE_*). Nunca lanza."""
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        for op, v in (("TCP_KEEPIDLE", KEEPALIVE_IDLE), ("TCP_KEEPINTVL", KEEPALIVE_INTVL),
+                      ("TCP_KEEPCNT", KEEPALIVE_CNT)):
+            if hasattr(socket, op):
+                sock.setsockopt(socket.IPPROTO_TCP, getattr(socket, op), v)
+    except Exception:
+        pass
 
 
 # ---------------- estado de reproducción ----------------
@@ -251,6 +267,12 @@ class UdpRelay(asyncio.DatagramProtocol):
             self.av_last_src = addr[1]
             if self.iphone_port:
                 self.transport.sendto(data, (self.iphone_ip, self.iphone_port))
+        elif addr[0] != self.iphone_ip:
+            # ni el Yamaha ni el iPhone de esta sesión: se tira (antes se trataba como del iPhone y un paquete de
+            # cualquier equipo de la LAN se reenviaba al Yamaha y movía el reloj de la letra)
+            self.extranos = getattr(self, "extranos", 0) + 1
+            if self.extranos in (1, 100, 10000):
+                log(f"udp {self.name}: datagrama de {addr[0]} (no es el iPhone ni el Yamaha) ignorado ×{self.extranos}")
         else:
             if self.on_from_iphone:
                 self.on_from_iphone(data)
@@ -383,6 +405,7 @@ async def conectar_av(loop, abrir=None):
 
 async def handle(r_ip, w_ip):
     iphone_ip = w_ip.get_extra_info("peername")[0]
+    keepalive(w_ip.get_extra_info("socket"))
     loop = asyncio.get_running_loop()
     # elegir la bocina = abrir esta conexión: despertar TV, AV y PC de la sala en otro hilo (no detiene el relé)
     despertar("puente")
@@ -392,6 +415,7 @@ async def handle(r_ip, w_ip):
         log("no se pudo conectar al Yamaha:", e)
         w_ip.close()
         return
+    keepalive(w_av.get_extra_info("socket"))
     log("iPhone conectado desde", iphone_ip)
     relays = {}
     pending = asyncio.Queue()    # métodos de las peticiones, para emparejar respuestas

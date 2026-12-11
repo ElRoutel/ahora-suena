@@ -36,6 +36,8 @@ while true; do
   if pgrep -f "[/]app/brave/brave .*ahora-kiosk" >/dev/null; then
     pkill -f "[/]app/brave/brave .*ahora-kiosk"; sleep 3; pkill -9 -f "[/]app/brave/brave .*ahora-kiosk"; sleep 1
   fi
+  # --disk-cache-size (2 GB): portadas y videos llegan como «immutable» (1 año); con el tope automático de Chromium
+  # (unos cientos de MB) los iba borrando y volvían a pedirse por el túnel. La sala tiene ~400 GB libres.
   flatpak run --user com.brave.Browser \
     --user-data-dir="$PROFILE" --kiosk --app="$URL" \
     --no-first-run --no-default-browser-check --password-store=basic \
@@ -47,6 +49,7 @@ while true; do
     --disable-extensions --disable-component-update --disable-background-networking --disable-sync \
     --disable-domain-reliability --no-pings --disable-breakpad --renderer-process-limit=2 \
     --force-device-scale-factor=1 \
+    --disk-cache-size=2147483648 \
     9>&-   # Brave no hereda el candado
   sleep 3
 done

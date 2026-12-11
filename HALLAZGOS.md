@@ -654,3 +654,77 @@ kiosco con música real. En «normal» las palabras sostenidas están activas ~2
 - 2026-12-09 ~18:20: tercera caída del día a 169.254.x.x, esta vez sin música sonando (se notó al mandar el AV a
   standby: la IP reservada no contestaba y mDNS lo anunciaba en link-local). Encaja con la concesión DHCP de 60 s.
   El YNC por la link-local funciona (standby aceptado, RC=0).
+
+## Auditoría de código: rendimiento, HTTP y bugs (2026-12-11)
+Revisión de solo lectura (no se cambió código). Medido en vivo: `ahora_suena.py` gasta ~1.5 % de CPU en reposo
+(9 s de CPU en 10 min sin música), 40 MB RSS, caché 24 MB / 377 archivos.
+- **Range mal validado** (`send_file`): `Range: bytes=99999999-`, `bytes=500-100` o `bytes=-99999999` → el hilo
+  revienta y la conexión se corta sin respuesta (curl exit 52, probado contra /cover). Debe responder 416.
+  Además lee el rango entero a RAM (con `bytes=0-` el video completo, cada vez que el `<video>` hace bucle).
+- **HTTP/1.0 sin keep-alive** (BaseHTTPRequestHandler por defecto): la TV pide /status cada 700 ms y /ritmo cada
+  400 ms → ~4 conexiones TCP nuevas por segundo, cada una un canal SSH nuevo en el túnel -R.
+- **`setInterval(poll, 700)` sin candado**: si /status tarda >700 ms (túnel lento) se encadenan peticiones y la
+  respuesta vieja puede pisar a la nueva (`st` retrocede).
+- **`setMotion(null)` en cada sondeo**: sin portada animada hace `removeAttribute("src")` + `v.load()` cada 700 ms,
+  y no borra `dataset.src` → si vuelve la misma canción/álbum, `dataset.src === url` y el video ya no se pone.
+- **Bucle de 0.5 s siempre activo** (`poll_mpris` → `read_source`): sin música igual hace por vuelta HTTP al BT de la
+  sala (túnel), un `busctl` (fork) y, si el puente no tiene sesión, YNC `Play_Info` al Yamaha: ~2 peticiones/s al
+  Yamaha en reposo, más el volumen cada 10 s. Sin espera progresiva cuando no hay nada.
+- **mDNS bloqueante en el bucle**: `av_url_actual()` → `ahora_despertar.av_host()` (ttl 600 s) corre
+  `avahi-browse` (hasta 8 s) dentro de `av_get`/`AvVolume.poll` y con `_AV_LOCK`: cada 10 min el estado puede
+  congelarse varios segundos.
+- **Memoria que solo crece**: `S.extra` (con letras completas), `_transient`, `_pict_done`, `asked` de
+  `lyrics_watch` nunca se podan. LRCLIB no se guarda en disco: cada reinicio/repetición vuelve a pedirla (hasta 3
+  peticiones de 8 s de timeout, sin gzip; /search trae letras completas de todos los resultados).
+- **E/S con `S.lock` tomado**: `save_pict` (copia de archivo) y `snapshot()` (2× `os.path.exists` + `getmtime`) por
+  cada /status; bloquea al bucle de sondeo.
+- **Puente sin timeouts RTSP**: si el iPhone desaparece sin FIN (Wi-Fi cae), `read_msg` espera para siempre,
+  `connected` queda True y la TV muestra la canción en pausa indefinidamente. Sin SO_KEEPALIVE.
+- **Relé UDP acepta de cualquiera**: todo lo que no viene del Yamaha se trata como del iPhone (audio y sincronía):
+  un datagrama de otro equipo de la LAN mueve el reloj de la letra. Filtrar por `iphone_ip`.
+- **`ahora-sala-play` con búfer sin tope**: tras un atasco (red/SSH/PipeWire) el búfer crece y nunca se recorta → la
+  latencia extra queda permanente (letra desfasada hasta reiniciar) y la RAM sin límite.
+- Menores: kiosco con `?fx=2` (todos los efectos) en una CPU vieja; `frame()` hace `querySelector` y escribe
+  `textContent` 10×/s aunque no cambie; `ahora-suena.service` tiene `After=shairport-sync.service` (deshabilitado);
+  `nohup.out` sin ignorar en git; archivos abiertos sin `with` (`open(f).read()`); `ahora-bt` refresca todo
+  `GetManagedObjects` con cada PropertiesChanged de BlueZ.
+- **Corregido 2026-12-11** (servicio reiniciado y probado en vivo):
+  - Range → función `rango()`: inválidos dan **416** (`Content-Range: bytes */N`), sufijos y finales de más se
+    recortan; `send_file` manda por trozos de 64 KB (ya no carga el video a RAM). Pruebas en `tests/test_http.py`.
+  - **HTTP/1.1** (`protocol_version`, `timeout = 60`): 2 peticiones = 1 conexión (`num_connects`). Al ser
+    persistente, `POST /ritmo` ahora lee el cuerpo entero (antes leía 16 bytes y el resto ensuciaba la siguiente).
+  - Página: `poll()` con candado (un /status a la vez) y `setMotion(null)` suelta el video una sola vez y borra
+    `dataset.src`. Comprobado en Chromium headless contra el servidor real (sin errores de JS).
+  - **Bug aparte en applemusic-puente** (`fetch_cover`, desde el commit 83c1b87 del 2026-12-09): usaba `tag`, que
+    solo existe en `fetch_video` → `NameError` atrapado como «portada: name 'tag' is not defined» (44 veces en el
+    journal). Todos los álbumes nuevos desde el 9 salían con la portada chica del iPhone. Cambiado a `album_id`;
+    al reiniciar, «Callaita» volvió a `cover_src: apple-…`.
+- **Dónde guardar (PC1 vs sala), medido**: PC1 93 GB libres (79 % usado); sala 413 GB libres (SSD 860 EVO, 5 %).
+  Caché de ahora-suena 24 MB (json + pict); `~/.cache/maclock/canvas` 598 MB, de ellos videos de 768 px 47 MB y
+  portadas 66 MB (el resto son los videos de 1080 de MacLock); letras TTML 3.3 MB. Crece ~20 álbumes cada 5 días.
+  El perfil del kiosco en la sala ya ocupa 273 MB (caché HTTP de Brave).
+- **Decisión de almacenamiento (2026-12-11, con el usuario)**: PC1 es el origen (ahí se genera todo: extensión de
+  Brave, token y ritmo de Apple, caché compartida con MacLock; la sala se apaga sola), con tope; la sala guarda lo
+  que muestra en la caché HTTP de Brave. Las letras se quedan en PC1: ocupan poco (TTML de Apple ~17 KB, LRCLIB
+  ~5–14 KB; 10 000 canciones ≈ 170 MB) y el servidor las necesita (duración, lados del dueto, Apple vs LRCLIB).
+  - LRCLIB en disco: `<key>.lrc.json`; encontrada = para siempre, «no hay» = 7 días, error de red = no se guarda.
+    Medido: 339 ms la primera vez, 0 ms la segunda.
+  - Tope `AHORA_CACHE_MAX_MB` (300) cada hora, borra lo que lleva más tiempo sin usarse (mtime, se renueva al servir,
+    1 vez/día). Solo toca lo propio: `*.pict`, `*.lrc.json` y `am-<álbum>-<lado>.mp4`; nunca lo de la canción actual
+    ni los `am-<álbum>.mp4` de 1080 de MacLock, las portadas de Apple o los `.am.json`. Hoy: 22 MB + 47 MB → no borra.
+  - /cover con `s=` y /motion con `a=` → `Cache-Control: public, max-age=31536000, immutable` (la URL ya cambia si
+    cambia el archivo). Kiosco con `--disk-cache-size=2147483648` (en el repo; falta instalarlo en la sala, que
+    estaba apagada: ahora-doctor marcará el md5 distinto hasta entonces).
+- **Punto 2 de la auditoría, corregido 2026-12-11** (puente y servidor reiniciados con `connected=false`; 127 pruebas,
+  `tests/test_punto2.py`):
+  - Bucle de 0.5 s: `Espaciado` — sin música, el Bluetooth de la sala se pregunta cada 2 s y el YNC `Play_Info` cada
+    3 s (en cuanto contestan algo, en cada vuelta). Medido en reposo: **12 conexiones al Yamaha en 30 s** (antes,
+    por código, ~60) y CPU de ahora_suena **~0.5 %** (antes ~1.7 %: 58.6 s en 56 min).
+  - mDNS: `av_url_actual()` arma la URL con la IP ya conocida y renueva en un hilo aparte (cada 10 min o tras 3
+    fallos); nunca espera a `avahi-browse`.
+  - Memoria: `S.extra` se queda con las 50 pistas más recientes (siempre la actual); `_transient` vencidas fuera;
+    `_pict_done` y `asked` acotados. `save_pict` ya no copia con `S.lock` tomado.
+  - Puente: keepalive de TCP (30 + 10×3 s) en las dos conexiones RTSP → un iPhone que desaparece se nota en ~60 s.
+  - Relé UDP: lo que no viene del iPhone de la sesión ni del Yamaha se tira (con log ×1/×100/×10000).
+  - `ahora-sala-play`: tope `AHORA_MAX_BUF` (1.5 s) → tira lo más viejo hasta PREFILL y lo anota en el log; el código
+    pasó a `main()` (se puede probar). **Falta instalarlo en la sala** (apagada), junto con el kiosco.

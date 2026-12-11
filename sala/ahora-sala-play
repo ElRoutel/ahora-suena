@@ -4,67 +4,102 @@ crudo que saca shairport-sync (s16le, 44.1 kHz, estéreo) y lo toca con pacat en
 
 Búfer propio (jitter buffer): un hilo lee la red tan rápido como llega y otro alimenta a pacat. Arranca
 con PREFILL s y, si se vacía (pausa en el iPhone o red trabada), vuelve a juntar PREFILL antes de seguir.
-Solo biblioteca estándar de Python.
+Tope: si se juntan más de MAX_BUF s (ráfaga tras un atasco del SSH o de PipeWire), se tira lo más viejo hasta
+quedar en PREFILL. Si no, ese retraso extra se quedaba para siempre (la letra se desfasaba hasta reiniciar) y el
+búfer crecía sin límite. Solo biblioteca estándar de Python.
 """
 import collections, os, subprocess, sys, threading, time
 
 SR, CH, BPS = 44100, 2, 2
 FRAME = CH * BPS
 PREFILL = float(os.environ.get("AHORA_PREFILL", "0.3"))   # s que se juntan antes de (re)empezar
+MAX_BUF = float(os.environ.get("AHORA_MAX_BUF", "1.5"))   # s de más: se recorta a PREFILL
 CHUNK = int(0.05 * SR) * FRAME
 
-os.environ.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
 LOG = os.path.expanduser("~/.cache/ahora-sala-play.log")
-os.makedirs(os.path.dirname(LOG), exist_ok=True)
+
+
 def log(msg):
+    os.makedirs(os.path.dirname(LOG), exist_ok=True)
     with open(LOG, "a") as f: f.write(time.strftime("%H:%M:%S ") + msg + "\n")
 
-p = subprocess.Popen(["pacat", "--playback", "--raw", f"--rate={SR}", f"--channels={CH}", "--format=s16le",
-                      "--latency-msec=100", "--client-name=ahora-suena", "--stream-name=AirPlay (PC)",
-                      "--property=media.role=music", "--property=application.name=Ahora suena"], stdin=subprocess.PIPE)
 
-buf = collections.deque(); size = [0]; cond = threading.Condition(); eof = [False]; underruns = [0]
+def recortar(buf, size, max_bytes, objetivo):
+    """Si el búfer (deque de bytes, `size` en total) pasa de `max_bytes`, tira lo más viejo hasta dejar `objetivo`
+    (en cuadros completos: no parte una muestra). Devuelve (bytes que quedan, bytes tirados)."""
+    if size <= max_bytes:
+        return size, 0
+    objetivo -= objetivo % FRAME
+    tirar = size - objetivo
+    tirados = 0
+    while buf and tirar > 0:
+        b = buf.popleft()
+        if len(b) <= tirar:
+            tirar -= len(b); tirados += len(b)
+        else:
+            buf.appendleft(b[tirar:]); tirados += tirar; tirar = 0
+    return size - tirados, tirados
 
-def reader():
-    inp, rest = sys.stdin.buffer, b""
-    while True:
-        b = inp.read1(65536)
-        if not b: break
-        b = rest + b; n = len(b) - len(b) % FRAME; rest = b[n:]
-        with cond:
-            buf.append(b[:n]); size[0] += n; cond.notify_all()
-    with cond: eof[0] = True; cond.notify_all()
 
-def writer():
-    filling = True
-    while True:
-        with cond:
-            while True:
-                if eof[0] and size[0] == 0: return
-                if filling:
-                    if size[0] >= PREFILL * SR * FRAME or (eof[0] and size[0]): filling = False
-                    else: cond.wait(0.05); continue
-                if size[0] == 0:
-                    underruns[0] += 1; filling = True
-                    continue
-                break
-            out = bytearray()
-            while buf and len(out) < CHUNK:
-                b = buf.popleft(); take = min(len(b), CHUNK - len(out))
-                out += b[:take]
-                if take < len(b): buf.appendleft(b[take:])
-            size[0] -= len(out)
-        p.stdin.write(out); p.stdin.flush()
+def main():
+    os.environ.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    p = subprocess.Popen(["pacat", "--playback", "--raw", f"--rate={SR}", f"--channels={CH}", "--format=s16le",
+                          "--latency-msec=100", "--client-name=ahora-suena", "--stream-name=AirPlay (PC)",
+                          "--property=media.role=music", "--property=application.name=Ahora suena"],
+                         stdin=subprocess.PIPE)
+    buf = collections.deque(); size = [0]; cond = threading.Condition(); eof = [False]
+    underruns, recortes = [0], [0]
+    max_bytes, objetivo = int(MAX_BUF * SR) * FRAME, int(PREFILL * SR) * FRAME
 
-log("conexión nueva")
-threading.Thread(target=reader, daemon=True).start()
-try:
-    writer()
-except (BrokenPipeError, KeyboardInterrupt):
-    pass
-finally:
-    log(f"fin (vaciados: {underruns[0]})")
-    try: p.stdin.close()
-    except Exception: pass
-    try: p.wait(timeout=5)
-    except Exception: p.kill()
+    def reader():
+        inp, rest = sys.stdin.buffer, b""
+        while True:
+            b = inp.read1(65536)
+            if not b: break
+            b = rest + b; n = len(b) - len(b) % FRAME; rest = b[n:]
+            with cond:
+                buf.append(b[:n]); size[0] += n
+                size[0], tirados = recortar(buf, size[0], max_bytes, objetivo)
+                if tirados:
+                    recortes[0] += 1
+                    log(f"búfer de más: tiré {tirados / FRAME / SR:.2f} s para no quedar atrasado")
+                cond.notify_all()
+        with cond: eof[0] = True; cond.notify_all()
+
+    def writer():
+        filling = True
+        while True:
+            with cond:
+                while True:
+                    if eof[0] and size[0] == 0: return
+                    if filling:
+                        if size[0] >= PREFILL * SR * FRAME or (eof[0] and size[0]): filling = False
+                        else: cond.wait(0.05); continue
+                    if size[0] == 0:
+                        underruns[0] += 1; filling = True
+                        continue
+                    break
+                out = bytearray()
+                while buf and len(out) < CHUNK:
+                    b = buf.popleft(); take = min(len(b), CHUNK - len(out))
+                    out += b[:take]
+                    if take < len(b): buf.appendleft(b[take:])
+                size[0] -= len(out)
+            p.stdin.write(out); p.stdin.flush()
+
+    log("conexión nueva")
+    threading.Thread(target=reader, daemon=True).start()
+    try:
+        writer()
+    except (BrokenPipeError, KeyboardInterrupt):
+        pass
+    finally:
+        log(f"fin (vaciados: {underruns[0]}, recortes: {recortes[0]})")
+        try: p.stdin.close()
+        except Exception: pass
+        try: p.wait(timeout=5)
+        except Exception: p.kill()
+
+
+if __name__ == "__main__":
+    main()

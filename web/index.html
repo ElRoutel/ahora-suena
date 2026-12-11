@@ -471,7 +471,11 @@
   }
   function setMotion(url) {
     const art = $(".art"), v = $(".art video");
-    if (!url) { art.classList.remove("motion"); v.removeAttribute("src"); v.load(); return; }
+    if (!url) {                                             // sin portada animada: soltar el video UNA vez
+      if (!v.dataset.src) return;                          // (antes: v.load() en cada sondeo, cada 700 ms)
+      art.classList.remove("motion"); delete v.dataset.src; v.oncanplay = null;
+      v.removeAttribute("src"); v.load(); return;
+    }
     if (v.dataset.src === url) return;
     v.dataset.src = url; v.src = url;
     v.oncanplay = () => { art.classList.add("motion"); v.play().catch(() => {}); };
@@ -641,8 +645,14 @@
   }
 
   // ---------- estado ----------
+  // un /status a la vez: si el túnel tarda más que el intervalo, las peticiones se encimaban y una respuesta vieja
+  // podía llegar después de la nueva (la posición y la canción retrocedían)
+  let polling = false;
   async function poll() {
-    const r = await get("/status");
+    if (polling) return;
+    polling = true;
+    let r;
+    try { r = await get("/status"); } finally { polling = false; }
     document.body.classList.toggle("lost", !r);
     if (!r) return;
     st = r; stAt = performance.now();
