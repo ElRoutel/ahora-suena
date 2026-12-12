@@ -19,10 +19,11 @@ toca (ver README, «Encendido automático»).
 Antirrebote: no repite el encendido más de una vez cada AHORA_DESPERTAR_PAUSA segundos (120), compartido entre
 procesos con un archivo con candado. Solo biblioteca estándar (la entrada de la TV, en ahora_tv.py, usa websockets).
 
-Uso a mano:
+Uso a mano (ver `ahora_despertar.py --help`):
   ahora_despertar.py --solo-comprobar     # dice qué está encendido, no manda nada
   ahora_despertar.py                       # despierta lo apagado (respeta el antirrebote)
   ahora_despertar.py --forzar              # ignora el antirrebote
+  ahora_despertar.py --d 1                 # solo la PC de la sala (1 = pc, 2 = tv, 3 = yamaha; se combinan: --d 1,3)
 """
 import argparse
 import fcntl
@@ -70,6 +71,30 @@ def macs(v):
 
 def log(*a):
     print(time.strftime("%H:%M:%S"), "despertar:", *a, flush=True)
+
+
+# ---------------- qué despertar ----------------
+# Número (para --d) → clave interna. Los alias permiten escribirlo con nombre.
+EQUIPOS = {"1": "sala", "2": "tv", "3": "av"}
+ALIAS = {"pc": "sala", "sala": "sala", "tv": "tv", "tele": "tv", "lg": "tv",
+         "av": "av", "yamaha": "av", "receptor": "av", "todo": "*", "todos": "*", "all": "*"}
+NOMBRE = {"sala": "PC de la sala", "tv": "TV", "av": "Yamaha (AV)"}
+
+
+def elegir_equipos(valores):
+    """['1,3'] / ['1', 'tv'] / ['yamaha'] → {'sala', 'av', ...}. None o vacío = todos. ValueError si no se entiende."""
+    if not valores:
+        return set(EQUIPOS.values())
+    out = set()
+    for v in valores:
+        for t in re.split(r"[,\s+]+", str(v).strip().lower()):
+            if not t:
+                continue
+            clave = EQUIPOS.get(t) or ALIAS.get(t)
+            if clave is None:
+                raise ValueError(f"equipo desconocido: {t!r} (usa 1=pc, 2=tv, 3=yamaha)")
+            out |= set(EQUIPOS.values()) if clave == "*" else {clave}
+    return out or set(EQUIPOS.values())
 
 
 # ---------------- Wake-on-LAN ----------------
@@ -273,16 +298,18 @@ def tomar_turno(pausa=None, ruta=None, ahora=None):
 
 
 # ---------------- el flujo ----------------
-def despertar(origen="manual", solo_comprobar=False, forzar=False, verificar=None):
-    """Comprueba y despierta lo apagado. Nunca lanza excepciones (lo llaman el puente y shairport)."""
+def despertar(origen="manual", solo_comprobar=False, forzar=False, verificar=None, equipos=None):
+    """Comprueba y despierta lo apagado. `equipos`: subconjunto de {'sala', 'tv', 'av'} (None = todos).
+    Nunca lanza excepciones (lo llaman el puente y shairport)."""
     try:
-        return _despertar(origen, solo_comprobar, forzar, verificar)
+        return _despertar(origen, solo_comprobar, forzar, verificar, equipos)
     except Exception as e:
         log("error:", repr(e))
         return None
 
 
-def _despertar(origen, solo_comprobar, forzar, verificar):
+def _despertar(origen, solo_comprobar, forzar, verificar, equipos=None):
+    equipos = set(EQUIPOS.values()) if equipos is None else set(equipos)
     if cfg("AHORA_DESPERTAR", "1") == "0" and not solo_comprobar:
         log(f"desactivado (AHORA_DESPERTAR=0); origen {origen}")
         return {}
@@ -295,10 +322,12 @@ def _despertar(origen, solo_comprobar, forzar, verificar):
         f"AV {est['av_power'] or ('no responde' if cfg('AHORA_AV_URL') else 'sin configurar')}")
     if solo_comprobar:
         return est
+    if equipos != set(EQUIPOS.values()):
+        log("solo: " + ", ".join(NOMBRE[k] for k in ("sala", "tv", "av") if k in equipos))
     hecho = []
     for clave, nombre, var in (("tv", "TV", "AHORA_TV_MAC"), ("sala", "PC de la sala", "AHORA_SALA_MAC")):
         lista = macs(cfg(var))
-        if est[clave] is True:
+        if clave not in equipos or est[clave] is True:
             continue
         if not lista:
             log(f"{nombre}: sin {var} en ahora.env; no se puede despertar")
@@ -312,12 +341,14 @@ def _despertar(origen, solo_comprobar, forzar, verificar):
         else:
             hecho.append(clave)
             log(f"{nombre}: paquete mágico enviado ({len(lista)} MAC × 3)")
-    if est["av_power"] == "Standby":
+    if "av" not in equipos:
+        pass
+    elif est["av_power"] == "Standby":
         av_encender(origen)
         hecho.append("av")
     elif est["av_power"] is None and cfg("AHORA_AV_URL"):
         log("AV: no responde la API YNC (¿apagado del todo o sin «Network Standby»?); no se puede encender")
-    tv = tv_entrada_en_hilo(origen)
+    tv = tv_entrada_en_hilo(origen) if "tv" in equipos else None
     if not hecho:
         log("todo estaba encendido: nada que hacer")
     else:
@@ -382,20 +413,145 @@ def despertar_en_segundo_plano(origen):
         log("no se pudo lanzar el hilo:", e)
 
 
+AYUDA = """\
+qué despertar (--d / -d):
+  1 = pc      PC de la sala (Wake-on-LAN a AHORA_SALA_MAC; contesta por SSH)
+  2 = tv      TV LG (Wake-on-LAN a AHORA_TV_MAC; luego la pone en AHORA_TV_ENTRADA)
+  3 = yamaha  receptor Yamaha (API YNC: Standby → Power On; necesita «Network Standby»)
+  Sin --d se despierta todo. Se aceptan números o nombres, y se combinan con comas o repitiendo:
+    --d 1,3   --d 1 3   --d pc --d yamaha   --d todo
+
+Solo se despierta lo que está apagado: lo que ya contesta no se toca.
+Antirrebote: sin --d no se repite más de una vez cada AHORA_DESPERTAR_PAUSA s (120), compartido con el puente y
+shairport. Con --d (elección a mano) no se aplica ni se consume, igual que con --forzar.
+
+ejemplos:
+  ahora_despertar.py                 despierta TV, Yamaha y PC (lo apagado)
+  ahora_despertar.py --d 1           solo la PC de la sala
+  ahora_despertar.py --d 2           solo la TV
+  ahora_despertar.py --d 3           solo el Yamaha
+  ahora_despertar.py --d 2,3         TV y Yamaha, la PC no
+  ahora_despertar.py -n              solo dice qué está encendido; no manda nada
+  ahora_despertar.py --d 1 --verificar 0   manda el paquete y sale sin esperar a que conteste
+  ahora_despertar.py --d 1 --hora 10:30    programa despertar la PC a las 10:30 (formato 24 h)
+  ahora_despertar.py --d 2,3 --hora 21:05  TV y Yamaha a las 9:05 pm
+  ahora_despertar.py --timers              lista los despertares programados
+  ahora_despertar.py --cancelar 10:30      borra el programado de las 10:30 (o «todos»)
+
+programar (--hora HH:MM, 24 h, 00:00–23:59):
+  Crea un timer de systemd del usuario que se dispara una sola vez: hoy si esa hora aún no pasa, si no mañana.
+  Se ejecuta este mismo script con el mismo --d. Sobrevive a cerrar la terminal, no a reiniciar la PC.
+
+La configuración (MACs, IPs, URL del Yamaha) se lee de ahora.env junto al script.
+"""
+
+
+def leer_hora(txt):
+    """'10:30' / '7:05' / '1030' → (10, 30). ValueError si no es una hora válida de 24 h."""
+    m = re.fullmatch(r"\s*([01]?\d|2[0-3]):?([0-5]\d)\s*", txt or "")
+    if not m:
+        raise ValueError(f"hora inválida: {txt!r} (usa formato 24 h, HH:MM, p. ej. 10:30 o 21:05)")
+    return int(m.group(1)), int(m.group(2))
+
+
+def proxima(h, mi, ahora=None):
+    """Próximo instante HH:MM (hoy si no ha pasado, si no mañana) como time.struct_time local."""
+    ahora = time.time() if ahora is None else ahora
+    lt = time.localtime(ahora)
+    t = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, h, mi, 0, 0, 0, -1))
+    if t <= ahora:
+        lt = time.localtime(ahora + 86400)
+        t = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, h, mi, 0, 0, 0, -1))
+    return time.localtime(t)
+
+
+PREFIJO_TIMER = "ahora-despertar-"
+
+
+def programar(h, mi, equipos_arg, verificar=None):
+    """Timer de systemd --user de una sola vez que corre este script a esa hora con el mismo --d."""
+    cuando = proxima(h, mi)
+    unidad = f"{PREFIJO_TIMER}{h:02d}{mi:02d}"
+    subprocess.run(["systemctl", "--user", "stop", unidad + ".timer"], capture_output=True)  # reemplaza al anterior
+    subprocess.run(["systemctl", "--user", "reset-failed", unidad + ".timer", unidad + ".service"],
+                   capture_output=True)
+    cmd = [sys.executable, os.path.abspath(__file__), "--origen", f"timer {h:02d}:{mi:02d}"]
+    if equipos_arg:
+        cmd += ["--d", ",".join(equipos_arg)]
+    if verificar is not None:
+        cmd += ["--verificar", str(verificar)]
+    r = subprocess.run(["systemd-run", "--user", "--unit", unidad, "--collect",
+                        "--on-calendar", time.strftime("%Y-%m-%d %H:%M:00", cuando),
+                        "--timer-property=AccuracySec=1s", *cmd], capture_output=True, text=True)
+    if r.returncode != 0:
+        print("no se pudo programar:", r.stderr.strip(), file=sys.stderr)
+        return 1
+    que = ", ".join(NOMBRE[k] for k in ("sala", "tv", "av") if k in elegir_equipos(equipos_arg))
+    dia = "hoy" if cuando.tm_mday == time.localtime().tm_mday else "mañana"
+    print(f"programado: {que} — {dia} a las {h:02d}:{mi:02d} (timer {unidad}.timer)")
+    return 0
+
+
+def timers():
+    out = subprocess.run(["systemctl", "--user", "list-timers", "--all", "--no-pager", PREFIJO_TIMER + "*"],
+                         capture_output=True, text=True).stdout
+    print(out.strip() or "no hay despertares programados")
+    return 0
+
+
+def cancelar(cual):
+    if cual.strip().lower() in ("todos", "todo", "all"):
+        nombres = re.findall(rf"({re.escape(PREFIJO_TIMER)}\d{{4}})\.timer",
+                             subprocess.run(["systemctl", "--user", "list-timers", "--all", "--no-pager"],
+                                            capture_output=True, text=True).stdout)
+    else:
+        h, mi = leer_hora(cual)
+        nombres = [f"{PREFIJO_TIMER}{h:02d}{mi:02d}"]
+    if not nombres:
+        print("no hay despertares programados")
+    for n in sorted(set(nombres)):
+        r = subprocess.run(["systemctl", "--user", "stop", n + ".timer"], capture_output=True, text=True)
+        print(f"cancelado {n}" if r.returncode == 0 else f"{n}: {r.stderr.strip()}")
+    return 0
+
+
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Despierta la TV, el Yamaha y la PC de la sala (solo lo apagado).")
+    ap = argparse.ArgumentParser(
+        description="Despierta la TV, el Yamaha y la PC de la sala (solo lo apagado). Por defecto, todo; con --d "
+                    "eliges cuál.",
+        epilog=AYUDA, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--d", "-d", "--despertar", dest="equipos", nargs="+", action="extend", metavar="EQUIPO",
+                    help="qué despertar: 1=pc, 2=tv, 3=yamaha (o los nombres); varios con comas. Por defecto todo")
     ap.add_argument("--solo-comprobar", "-n", action="store_true", help="solo dice qué está encendido; no manda nada")
     ap.add_argument("--forzar", action="store_true", help="ignora el antirrebote")
     ap.add_argument("--origen", default="manual", help="quién lo llama (para la bitácora)")
     ap.add_argument("--verificar", type=float, default=None, help="segundos para esperar a que contesten (0 = no)")
     ap.add_argument("--json", action="store_true", help="imprime el estado en JSON")
+    ap.add_argument("--hora", "--a", metavar="HH:MM",
+                    help="no despierta ahora: lo programa para esa hora (24 h, p. ej. 10:30 o 21:05)")
+    ap.add_argument("--timers", action="store_true", help="lista los despertares programados")
+    ap.add_argument("--cancelar", metavar="HH:MM", help="cancela el programado a esa hora («todos» = todos)")
     a = ap.parse_args(argv)
+    try:
+        equipos = elegir_equipos(a.equipos)
+        hora = leer_hora(a.hora) if a.hora else None
+        if a.cancelar and a.cancelar.strip().lower() not in ("todos", "todo", "all"):
+            leer_hora(a.cancelar)
+    except ValueError as e:
+        ap.error(str(e))
+    if a.timers:
+        return timers()
+    if a.cancelar:
+        return cancelar(a.cancelar)
+    if hora:
+        return programar(*hora, a.equipos, a.verificar)
     if a.origen.startswith("airplay"):
         # lanzado por shairport-sync: su stdout es la tubería de audio hacia la sala. Nada de escribir ahí:
         # stdout → stderr (que va al journal del servicio).
         os.dup2(2, 1)
     cargar_env()
-    est = despertar(a.origen, a.solo_comprobar, a.forzar, a.verificar)
+    # elegir a mano (--d) es una orden explícita: no la frena ni la cuenta el antirrebote
+    est = despertar(a.origen, a.solo_comprobar, a.forzar or bool(a.equipos), a.verificar, equipos)
     if a.json:
         print(json.dumps(est))
     return 0

@@ -126,6 +126,9 @@ A mano:
 ```sh
 ./ahora_despertar.py --solo-comprobar   # qué está encendido; no manda nada
 ./ahora_despertar.py                    # despierta lo apagado (con antirrebote); --forzar lo ignora
+./ahora_despertar.py --d 1               # solo la PC de la sala (1=pc, 2=tv, 3=yamaha; --d 1,3 combina)
+./ahora_despertar.py --d 1 --hora 10:30  # lo programa (24 h); --timers lista, --cancelar 10:30 borra
+./ahora_despertar.py --help              # explica todas las opciones
 journalctl --user -u ahora-av-bridge -u ahora-airplay-sala | grep despertar
 ```
 

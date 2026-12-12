@@ -42,10 +42,13 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import ahora_pedidos
+
 HOST = os.environ.get("AHORA_HOST", "127.0.0.1")
 PORT = int(os.environ.get("AHORA_PORT", "8780"))
 OFFSET = float(os.environ.get("AHORA_OFFSET", "-0.5"))          # AirPlay: el audio va por SSH a la sala
 OFFSET_BT = float(os.environ.get("AHORA_OFFSET_BT", "-0.2"))    # Bluetooth: el audio ya está en la sala
+OFFSET_BRAVE = float(os.environ.get("AHORA_OFFSET_BRAVE", "0"))  # Apple Music web en Brave: suena en esta PC
 BT_URL = os.environ.get("AHORA_BT_URL", "http://127.0.0.1:8790/bt")
 # receptor Yamaha (AirPlay 1 certificado: con él el iPhone ofrece SharePlay); su API da canción y play/pausa, no el
 # tiempo: la posición se cuenta desde que cambia la canción. Vacío = no se consulta.
@@ -203,7 +206,7 @@ class State:
                 "id": k,
                 "title": m.get("title"), "artist": m.get("artist"), "album": m.get("album"),
                 "explicit": bool(ex.get("explicit")),
-                "pos": round(max(0.0, self.now_pos() + {"bt": OFFSET_BT, "av": OFFSET_AV, "avb": OFFSET_AVB}.get(self.source, OFFSET)), 3),
+                "pos": round(max(0.0, self.now_pos() + {"bt": OFFSET_BT, "av": OFFSET_AV, "avb": OFFSET_AVB, "brave": OFFSET_BRAVE}.get(self.source, OFFSET)), 3),
                 "source": self.source,
                 "duration": ex.get("duration") or self.duration or 0,
                 "has_cover": bool(k) and (bool(ex.get("cover")) or os.path.exists(os.path.join(CACHE, k + ".pict"))),
@@ -270,6 +273,39 @@ def mpris_get():
         return {k: v.get("data") for k, v in props.items()}
     except Exception:
         return None
+
+
+BRAVE = os.environ.get("AHORA_BRAVE", "1") != "0"   # Apple Music web en Brave de esta PC, como última fuente
+BRAVE_NOW = os.path.expanduser("~/.cache/maclock/applemusic/now.json")   # lo escribe la extensión cada ~2.5 s
+_brave = {"key": None, "pos": 0.0, "at": 0.0}
+
+
+def brave_get(ahora=None):
+    """Lo que suena en Apple Music web (Brave), según la extensión: (meta, playing, pos, duración) o None.
+    No se usa el MPRIS de Brave: su posición suma toda la cola. MusicKit da segundos enteros, así que se
+    extrapola desde `ts` y se conserva la estimación anterior mientras no se aleje más de 1.2 s."""
+    if not BRAVE:
+        return None
+    ahora = ahora or time.time()
+    try:
+        with open(BRAVE_NOW) as f:
+            d = json.load(f)
+    except Exception:
+        return None
+    if not d.get("title") or ahora - (d.get("at") or 0) / 1000 > 15:
+        return None
+    playing = bool(d.get("isPlaying"))
+    pos = float(d.get("positionSec") or 0)
+    if playing:
+        pos += max(0.0, ahora - (d.get("ts") or d.get("at")) / 1000) * float(d.get("rate") or 1)
+    key = (d.get("songId"), d["title"])
+    if playing and _brave["key"] == key:
+        previa = _brave["pos"] + (ahora - _brave["at"])
+        if abs(previa - pos) < 1.2:
+            pos = previa
+    _brave.update(key=key, pos=pos, at=ahora)
+    meta = {"title": d["title"], "artist": d.get("artist") or "", "album": d.get("album") or ""}
+    return meta, playing, pos, (d.get("durationMs") or 0) / 1000
 
 
 def bt_get():
@@ -384,7 +420,8 @@ _AVG = Espaciado(lambda: av_get(), 3.0)
 def read_source():
     """(fuente, meta, estado, posición, duración, portada) — manda lo que esté sonando, en este orden:
     Bluetooth de la sala (SharePlay), AirPlay a la PC (MPRIS de shairport-sync), AirPlay al Yamaha (SharePlay):
-    primero por el puente (posición real), si no directo (posición estimada)."""
+    primero por el puente (posición real), si no directo (posición estimada); y, si nada de eso suena,
+    Apple Music web en Brave de esta PC (now.json de la extensión)."""
     b = _BT()
     if b:
         meta = {"title": b["title"], "artist": b.get("artist", ""), "album": b.get("album", "")}
@@ -394,6 +431,10 @@ def read_source():
         a = bridge_get() or _AVG()
         if a:
             return a
+        w = brave_get()
+        if w:
+            meta, playing, pos, dur = w
+            return "brave", meta, "Playing" if playing else "Paused", pos, dur, ""
     if not p:
         return None
     md = p.get("Metadata") or {}
@@ -917,6 +958,12 @@ class H(BaseHTTPRequestHandler):
         with S.lock: ex = dict(S.extra.get(key, {})) if ok_key else {}
         if u.path == "/status":
             return self.send(200, S.snapshot())
+        if u.path == "/pedidos/siguiente":          # el atajo «Pedido de Claude» del iPhone: entrega uno
+            p, quedan = ahora_pedidos.siguiente()
+            if p: log(f'pedido entregado al iPhone: {p["titulo"]} — {p["artista"]} (quedan {quedan})')
+            return self.send(200, ahora_pedidos.para_atajo(p, quedan))
+        if u.path == "/pedidos":                    # solo mirar (no entrega nada)
+            return self.send(200, {"pendientes": ahora_pedidos.pendientes()})
         if u.path == "/cover":
             if not ok_key: return self.send(404, b"", "text/plain")
             cache = GUARDAR_EN_TV if (q.get("s") or [""])[0] else "max-age=86400"   # s = de dónde salió (versión)

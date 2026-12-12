@@ -728,3 +728,8 @@ Revisión de solo lectura (no se cambió código). Medido en vivo: `ahora_suena.
   - Relé UDP: lo que no viene del iPhone de la sesión ni del Yamaha se tira (con log ×1/×100/×10000).
   - `ahora-sala-play`: tope `AHORA_MAX_BUF` (1.5 s) → tira lo más viejo hasta PREFILL y lo anota en el log; el código
     pasó a `main()` (se puede probar). **Falta instalarlo en la sala** (apagada), junto con el kiosco.
+- **Instalado en la sala (2026-12-11 17:42)**: cadena encendida con `ahora_despertar.py --forzar` (AV 1 s, sala 17 s,
+  TV ya encendida → HDMI_2). Las copias de la sala eran idénticas a la versión anterior del repo (md5); respaldos
+  `~/.local/bin/*.bak-auditoria`. Kiosco reiniciado: 1 bucle, Brave con `--disk-cache-size`. ahora-doctor: «Todo en
+  orden». Nota: `git switch` + merge reescriben los archivos y cambian su mtime → el doctor avisa «código más nuevo
+  que el arranque» (S22) aunque el contenido sea el mismo; se limpia con `esperar-y-reiniciar`.

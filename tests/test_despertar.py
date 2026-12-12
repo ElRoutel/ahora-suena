@@ -318,3 +318,52 @@ class TunelAlDespertar(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestElegirEquipos(unittest.TestCase):
+    def test_numeros_nombres_y_combinaciones(self):
+        todos = {"sala", "tv", "av"}
+        self.assertEqual(D.elegir_equipos(None), todos)
+        self.assertEqual(D.elegir_equipos(["1"]), {"sala"})
+        self.assertEqual(D.elegir_equipos(["2"]), {"tv"})
+        self.assertEqual(D.elegir_equipos(["3"]), {"av"})
+        self.assertEqual(D.elegir_equipos(["1,3"]), {"sala", "av"})
+        self.assertEqual(D.elegir_equipos(["pc", "Yamaha"]), {"sala", "av"})
+        self.assertEqual(D.elegir_equipos(["todo"]), todos)
+        with self.assertRaises(ValueError):
+            D.elegir_equipos(["4"])
+
+    def test_solo_la_pc(self):
+        with mock.patch.dict(os.environ, ENV), mock.patch.object(D, "tomar_turno", return_value=True), \
+                mock.patch.object(D, "comprobar", return_value={"tv": False, "sala": False, "av": False,
+                                                                "av_power": "Standby"}), \
+                mock.patch.object(D, "enviar_wol") as wol, mock.patch.object(D, "av_encender") as av, \
+                mock.patch.object(D, "tv_entrada_en_hilo") as tv:
+            D.despertar("prueba", verificar=0, equipos={"sala"})
+        macs = {c.args[0] for c in wol.call_args_list}
+        self.assertEqual(macs, set(D.macs(ENV["AHORA_SALA_MAC"])))
+        av.assert_not_called()
+        tv.assert_not_called()
+
+    def test_cli_repetir_d_y_no_usa_antirrebote(self):
+        with mock.patch.object(D, "cargar_env"), mock.patch.object(D, "despertar", return_value={}) as d:
+            D.main(["--d", "pc", "--d", "3"])
+        a = d.call_args.args
+        self.assertTrue(a[2])  # forzar
+        self.assertEqual(a[4], {"sala", "av"})
+
+
+class TestHora(unittest.TestCase):
+    def test_formato_24h(self):
+        self.assertEqual(D.leer_hora("10:30"), (10, 30))
+        self.assertEqual(D.leer_hora("7:05"), (7, 5))
+        self.assertEqual(D.leer_hora("2359"), (23, 59))
+        for mala in ("24:00", "10:60", "10:3", "10:30pm", ""):
+            with self.assertRaises(ValueError):
+                D.leer_hora(mala)
+
+    def test_proxima_hoy_o_manana(self):
+        import time as T
+        base = T.mktime((2026, 12, 10, 8, 0, 0, 0, 0, -1))
+        self.assertEqual(T.strftime("%d %H:%M", D.proxima(10, 30, base)), "10 10:30")
+        self.assertEqual(T.strftime("%d %H:%M", D.proxima(7, 0, base)), "11 07:00")
